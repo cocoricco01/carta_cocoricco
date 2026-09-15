@@ -28,8 +28,8 @@ import {
 // 📱 CONFIGURACIÓN DEL NÚMERO DEL BOT (DESTINO DE PEDIDOS Y WEB)
 // =============================================================
 // Cambia este número si deseas enviar los pedidos a otro WhatsApp:
-export const BOT_WHATSAPP_NUMBER = '51965691363'; // Con el 51 de Perú
-export const BOT_WHATSAPP_DISPLAY = '965 691 363'; // Formato visual de la barra superior
+export const BOT_WHATSAPP_NUMBER = '51938955940'; // Con el 51 de Perú (+51 938 955 940)
+export const BOT_WHATSAPP_DISPLAY = '938 955 940'; // Formato visual de la barra superior
 // =============================================================
 
 interface ProductItem {
@@ -1025,7 +1025,7 @@ export default function App() {
                         <label className="block text-[11px] font-bold text-[#A69085] mb-1">Tu Teléfono:</label>
                         <input
                           type="tel"
-                          placeholder="Ej. 965 691 363"
+                          placeholder="Ej. 938 955 940"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
                           className="w-full text-xs p-2.5 rounded-xl border border-[#351C13] bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]"
