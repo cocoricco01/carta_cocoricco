@@ -14,6 +14,11 @@ export interface NewProduct {
   price: number;
   inStock: boolean;
   toppings: string[];
+  stock: number;
+  enabled: boolean;
+  syrups: string[];
+  maxToppings: number;
+  maxSyrups: number;
 }
 const inputClass = 'w-full text-xs p-3 rounded-xl border border-[#351C13] bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]';
 const labelClass = 'block text-xs font-bold text-[#A69085] mb-1';
@@ -29,6 +34,7 @@ export default function AddProductForm({ categories, onSave, busy }: {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
+  const [stock,setStock]=useState('0'),[tops,setTops]=useState(''),[syrups,setSyrups]=useState(''),[mt,setMt]=useState('0'),[ms,setMs]=useState('0');
   const [image, setImage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +45,7 @@ export default function AddProductForm({ categories, onSave, busy }: {
   const clear = () => {
     imageRequest.current++;
     setCategory(categories[0]?.id || '__new__'); setCategoryName(''); setName('');
-    setDescription(''); setPrice(''); setImage(''); setError(''); setLoading(false);
+    setDescription(''); setPrice(''); setStock('0');setTops('');setSyrups('');setMt('0');setMs('0'); setImage(''); setError(''); setLoading(false);
     if (fileInput.current) fileInput.current.value = '';
   };
   const selectImage = async (file?: File) => {
@@ -79,7 +85,7 @@ export default function AddProductForm({ categories, onSave, busy }: {
       if (await onSave({
         id: `producto-${newId()}`, category: newCategory?.id || category,
         name: name.trim(), description: description.trim(), sizeDetail: '',
-        price: Math.round(Number(price) * 100) / 100, image, inStock: true, toppings: []
+        price: Math.round(Number(price) * 100) / 100, image, inStock: Number(stock)>0, stock:Number(stock),enabled:true, toppings:tops.split(',').map(s=>s.trim()).filter(Boolean),syrups:syrups.split(',').map(s=>s.trim()).filter(Boolean),maxToppings:Number(mt),maxSyrups:Number(ms)
       }, newCategory)) {
         clear();
         setOpen(false);
@@ -124,6 +130,9 @@ export default function AddProductForm({ categories, onSave, busy }: {
         <input id="new-product-price" type="number" step="0.01" min="0.01" max="100000" required value={price}
           onChange={e => setPrice(e.target.value)} placeholder="0.00" disabled={busy} className={inputClass} />
       </div>
+      <div><label className={labelClass}>Stock inicial</label><input className={inputClass} type="number" min="0" step="1" required value={stock} onChange={e=>setStock(e.target.value)}/></div>
+      <div><label className={labelClass}>Toppings permitidos (separados por comas)</label><input className={inputClass} value={tops} onChange={e=>setTops(e.target.value)}/><label className={labelClass}>Máximo incluido</label><input className={inputClass} type="number" min="0" max="20" value={mt} onChange={e=>setMt(e.target.value)}/></div>
+      <div><label className={labelClass}>Jarabes permitidos (separados por comas)</label><input className={inputClass} value={syrups} onChange={e=>setSyrups(e.target.value)}/><label className={labelClass}>Máximo incluido</label><input className={inputClass} type="number" min="0" max="20" value={ms} onChange={e=>setMs(e.target.value)}/></div>
       {error && <p role="alert" className="text-xs font-bold text-red-400">{error}</p>}
       <button type="submit" disabled={busy || loading} className="w-full bg-[#E84A5F] hover:bg-[#D43B50] text-white py-3 rounded-xl text-xs font-bold disabled:opacity-50">
         {busy ? 'Guardando...' : 'Guardar producto'}

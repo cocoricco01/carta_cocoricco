@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import AddProductForm from './AddProductForm';
+import ClosedOverlay, { type StoreStatus } from './ClosedOverlay';
+import AdminBusiness from './AdminBusiness';
+import DemoPanel from './DemoPanel';
+import { DEMO, demoCheckout } from './demo';
 import { DEFAULT_CATEGORIES, catalogRequest } from './catalog';
 import type { Category } from './catalog';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -45,6 +49,10 @@ interface ProductItem {
   image: string;
   badge?: string;
   inStock: boolean;
+  stock?: number | null;
+  availableStock?: number;
+  enabled?: boolean;
+  syrups?: string[];
   toppings: string[];
   maxToppings?: number;
   maxSyrups?: number;
@@ -59,6 +67,7 @@ interface CatalogResponse {
   catalog: CatalogData | null;
   revision: string | null;
   token?: string;
+  store?: StoreStatus;
 }
 interface CartItem {
   id: string;
@@ -272,6 +281,9 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
 
 export default function App() {
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
+  const [storeStatus,setStoreStatus]=useState<StoreStatus>({open:false,nextOpening:null});
+  const [offline,setOffline]=useState(true);
+  const [checkoutBusy,setCheckoutBusy]=useState(false);
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminMessage, setAdminMessage] = useState('');
@@ -309,35 +321,22 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [selectedProductView, setSelectedProductView] = useState<ProductItem | null>(null);
 
-  // Check URL query on mount
+  const applyCatalog = (data: CatalogResponse) => {
+    revision.current = data.revision;
+    if (data.catalog) { setProducts(data.catalog.products); setCategories(data.catalog.categories); }
+    if (data.store) {setStoreStatus(data.store);setOffline(false);}
+  };
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('mode') === 'delivery') {
-      setAppMode('delivery');
-    }
-
-    // Existing browser catalog is retained until a shared catalog exists.
-    try {
-      const saved = localStorage.getItem('cocoricco_carta_v9');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setProducts(parsed);
-      }
-    } catch (error) {
-      console.error('Error loading saved catalog', error);
-    }
-    let active = true;
-    void catalogRequest<CatalogResponse>().then(data => {
-      if (!active || adminToken.current) return;
-      revision.current = data.revision;
-      if (data.catalog) {
-        setProducts(data.catalog.products);
-        setCategories(data.catalog.categories);
-      }
-    }).catch(() => { /* Keep the original catalog available if the service is offline. */ });
-    return () => { active = false; };
-  }, []);
-
+    if (new URLSearchParams(window.location.search).get('mode') === 'delivery') setAppMode('delivery');
+    let active=true;
+    const refresh=()=>void catalogRequest<CatalogResponse>().then(data=>{if(active&&!saving.current) applyCatalog(data)}).catch(()=>{if(active){setOffline(true);setStoreStatus({open:false,nextOpening:null})}});
+    refresh();const tick=setInterval(refresh,10000);
+    const changed=()=>refresh();
+    window.addEventListener('focus',refresh);
+    if(DEMO) window.addEventListener('coco-demo-change',changed);
+    return()=>{active=false;clearInterval(tick);window.removeEventListener('focus',refresh);window.removeEventListener('coco-demo-change',changed)};
+  },[]);
+  useEffect(()=>{if(!storeStatus.open){setIsCartOpen(false);setCustomizingProduct(null);setSelectedProductView(null)}},[storeStatus.open]);
   const saveCatalog = async (updated: ProductItem[], nextCategories = categories) => {
     if (saving.current || !adminToken.current) return false;
     saving.current = true;
@@ -345,12 +344,10 @@ export default function App() {
     setAdminError('');
     setAdminMessage('');
     try {
-      const result = await catalogRequest<{ revision: string }>({
+      const result = await catalogRequest<CatalogResponse>({
         action: 'save', catalog: { products: updated, categories: nextCategories }, revision: revision.current
       }, adminToken.current);
-      revision.current = result.revision;
-      setProducts(updated);
-      setCategories(nextCategories);
+      applyCatalog(result);
       setAdminMessage('Cambios guardados en la carta para todos los clientes.');
       return true;
     } catch (error) {
@@ -364,7 +361,7 @@ export default function App() {
 
   const resetToDefault = async () => {
     if (!window.confirm('¿Restaurar el catálogo original? Se quitarán los productos y categorías añadidos y se restablecerán precios y stock.')) return;
-    if (await saveCatalog(DEFAULT_PRODUCTS, DEFAULT_CATEGORIES)) setActiveCategory('todos');
+    if (await saveCatalog(DEFAULT_PRODUCTS.map(p=>({...p,stock:null,inStock:false,enabled:true,syrups:p.maxSyrups?OFFICIAL_SYRUPS:[]})), DEFAULT_CATEGORIES)) setActiveCategory('todos');
   };
 
   const handleOpenAdmin = () => {
@@ -386,7 +383,7 @@ export default function App() {
       const data = await catalogRequest<CatalogResponse>({ action: 'login', password: passwordInput });
       if (!data.token) throw new Error('No se pudo iniciar sesión.');
       adminToken.current = data.token;
-      revision.current = data.revision;
+      applyCatalog(data);
       if (data.catalog) {
         setProducts(data.catalog.products);
         setCategories(data.catalog.categories);
@@ -406,7 +403,7 @@ export default function App() {
 
   const toggleStock = (id: string) => {
     const updated = products.map((p) =>
-      p.id === id ? { ...p, inStock: !p.inStock } : p
+      p.id === id ? { ...p, enabled: p.enabled === false } : p
     );
     void saveCatalog(updated);
   };
@@ -424,6 +421,7 @@ export default function App() {
 
   // Customization & Cart handlers
   const openCustomizer = (product: ProductItem) => {
+    if(!storeStatus.open||!product.inStock)return;
     setCustomizingProduct(product);
     setTempToppings([]);
     setTempSyrups([]);
@@ -453,7 +451,9 @@ export default function App() {
   };
 
   const addToCart = () => {
-    if (!customizingProduct) return;
+    if (!customizingProduct || !storeStatus.open) return;
+    const already=cart.filter(i=>i.productId===customizingProduct.id).reduce((a,i)=>a+i.quantity,0);
+    if(already+tempQty>(customizingProduct.availableStock??0)){alert("No hay suficientes unidades disponibles.");return;}
     const newItem: CartItem = {
       id: `${customizingProduct.id}-${Date.now()}`,
       productId: customizingProduct.id,
@@ -492,7 +492,8 @@ export default function App() {
   const cartTotal = cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
 
   // Send WhatsApp Order
-  const handleSendOrderWhatsApp = () => {
+  const handleSendOrderWhatsApp = async () => {
+    if(!storeStatus.open||checkoutBusy)return;
     if (cart.length === 0) {
       alert('Tu carrito está vacío. Agrega al menos un producto.');
       return;
@@ -502,54 +503,23 @@ export default function App() {
       return;
     }
 
-    let itemsText = '';
-    cart.forEach((it, idx) => {
-      itemsText += `\n${idx + 1}. *${it.quantity}x ${it.name}* (S/. ${(it.price * it.quantity).toFixed(2)})`;
-      if (it.selectedToppings.length > 0) {
-        itemsText += `\n   • Toppings: ${it.selectedToppings.join(', ')}`;
-      }
-      if (it.selectedSyrups.length > 0) {
-        itemsText += `\n   • Jarabes: ${it.selectedSyrups.join(', ')}`;
-      }
-      if (it.nestleChoice) {
-        itemsText += `\n   • Opción: ${it.nestleChoice === 'con' ? 'Con Leche Nestlé' : 'Sin Leche (Pura Fruta)'}`;
-      }
-      if (it.notes) {
-        itemsText += `\n   • Nota: ${it.notes}`;
-      }
-    });
-
-    let paymentText: string = paymentMethod;
-    if (paymentMethod === 'Efectivo Contra Entrega') {
-      paymentText = `Efectivo Contra Entrega ${cashAmount ? `(Paga con billete de S/. ${cashAmount})` : ''}`;
-    } else if (paymentMethod === 'Yape') {
-      paymentText = 'Yape (938 955 940)';
-    } else if (paymentMethod === 'Plin') {
-      paymentText = 'Plin (938 955 940)';
-    }
-
-    const message =
-`🛵 *PEDIDO DE DELIVERY — COCO RICCO* 🍓✨
-
-📍 *Dirección de Entrega:* ${customerAddress.trim()}
-👤 *Cliente:* ${customerName.trim() || 'Cliente'}
-📞 *Teléfono de Contacto:* ${customerPhone.trim() || 'El de este WhatsApp'}
-💵 *Método de Pago:* ${paymentText}
-
-🍧 *PRODUCTOS SOLICITADOS:*${itemsText}
-
-💰 *TOTAL A PAGAR:* S/. ${cartTotal.toFixed(2)}
-
-👉 *Por favor registrar mi orden, validar stock y despachar al motorizado.* 🛵💨`;
-
-    const encoded = encodeURIComponent(message);
-    window.open(`https://wa.me/${BOT_WHATSAPP_NUMBER}?text=${encoded}`, '_blank');
+    if(paymentMethod==='Tarjeta Contra Entrega'){alert('Por el momento selecciona Yape, Plin o efectivo.');return;}
+    setCheckoutBusy(true);
+    try{
+      const r=await catalogRequest<{id:string;subtotal:number}>({action:'checkout',items:cart,address:customerAddress,name:customerName,contact:customerPhone,payment:paymentMethod});
+      const message='🍓 Hola Corri, quiero continuar con mi pedido '+r.id+'. Productos S/ '+r.subtotal.toFixed(2)+'.';
+      if(DEMO){demoCheckout(r.id);alert('Pedido de prueba '+r.id+' enviado al simulador. Abre Simular WhatsApp o el administrador.');}
+      else window.location.href='https://wa.me/'+BOT_WHATSAPP_NUMBER+'?text='+encodeURIComponent(message);
+      setCart([]);setIsCartOpen(false);
+    }catch(e){alert((e as Error).message)}
+    finally{setCheckoutBusy(false);void catalogRequest<CatalogResponse>().then(applyCatalog).catch(()=>{})}
   };
 
   const filteredProducts = products.filter(p => activeCategory === 'todos' || p.category === activeCategory);
 
   return (
     <div className="min-h-screen bg-[#120A07] text-[#FFF5EB] font-sans selection:bg-[#E84A5F] selection:text-white pb-28">
+      <div inert={!storeStatus.open ? true : undefined}>
       {/* TOP NOTIFICATION BAR */}
       <div className="bg-[#0A0503] text-[#E0D0C5] px-4 py-2 text-xs md:text-sm font-medium flex items-center justify-between border-b border-[#2A1710]">
         <div className="flex items-center gap-2">
@@ -745,7 +715,7 @@ export default function App() {
 
                   {appMode === 'delivery' ? (
                     <button
-                      disabled={!product.inStock}
+                      disabled={!product.inStock || !storeStatus.open}
                       onClick={() => openCustomizer(product)}
                       className={`w-full py-2.5 px-4 rounded-2xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 shadow-sm transition-all ${
                         product.inStock
@@ -846,7 +816,7 @@ export default function App() {
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto pr-1">
-                      {OFFICIAL_TOPPINGS.map((top) => {
+                      {customizingProduct.toppings.map((top) => {
                         const isSelected = tempToppings.includes(top);
                         return (
                           <button
@@ -877,7 +847,7 @@ export default function App() {
                       <span className="text-[11px] text-amber-400 font-bold">Máx. {customizingProduct.maxSyrups}</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {OFFICIAL_SYRUPS.map((syr) => {
+                      {(customizingProduct.syrups || []).map((syr) => {
                         const isSelected = tempSyrups.includes(syr);
                         return (
                           <button
@@ -1166,6 +1136,7 @@ export default function App() {
                   </div>
 
                   <button
+                    disabled={checkoutBusy || !storeStatus.open}
                     onClick={handleSendOrderWhatsApp}
                     className="w-full bg-[#25D366] hover:bg-[#1EBE5D] text-white font-black py-3.5 px-6 rounded-2xl text-sm shadow-xl flex items-center justify-center gap-2 transition-all transform active:scale-98"
                   >
@@ -1230,6 +1201,9 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      </div>
+      {!storeStatus.open && <ClosedOverlay store={storeStatus} offline={offline} onAdmin={handleOpenAdmin}/>}
+      {DEMO && <DemoPanel/>}
       {/* ADMIN CONTROL PANEL */}
       <AnimatePresence>
         {isAdminOpen && (
@@ -1254,6 +1228,7 @@ export default function App() {
                 </button>
               </div>
 
+              <AdminBusiness token={adminToken.current} onChange={applyCatalog}/>
               <AddProductForm categories={categories} busy={adminBusy} onSave={async (product, category) => {
                 const saved = await saveCatalog([...products, product], category ? [...categories, category] : categories);
                 if (saved) setActiveCategory(product.category);
@@ -1272,11 +1247,15 @@ export default function App() {
                       <img src={p.image} alt={p.name} className="w-12 h-12 rounded-xl object-cover" />
                       <div>
                         <p className="text-xs font-bold text-white">{p.name}</p>
-                        <p className="text-[11px] text-stone-400">{p.sizeDetail}</p>
+                        <p className="text-[11px] text-stone-400">{p.sizeDetail}</p><details className="text-xs mt-1"><summary>Complementos</summary><form className="space-y-1" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const split=(k:string)=>String(f.get(k)||'').split(',').map(x=>x.trim()).filter(Boolean);void saveCatalog(products.map(x=>x.id===p.id?{...x,toppings:split('toppings'),syrups:split('syrups'),maxToppings:Number(f.get('maxToppings')),maxSyrups:Number(f.get('maxSyrups')),nestleOption:f.get('nestle')==='on'}:x))}}><label>Toppings<input name="toppings" defaultValue={p.toppings.join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxToppings" type="number" min="0" max="20" defaultValue={p.maxToppings||0} className="w-14 bg-stone-800 p-1 rounded"/></label><label>Jarabes<input name="syrups" defaultValue={(p.syrups||[]).join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxSyrups" type="number" min="0" max="20" defaultValue={p.maxSyrups||0} className="w-14 bg-stone-800 p-1 rounded"/></label><label><input name="nestle" type="checkbox" defaultChecked={p.nestleOption}/> Opción Nestlé</label><button className="bg-amber-500 text-black p-1 rounded" type="submit">Guardar complementos</button></form></details>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-[11px] text-stone-400">Stock total
+                        <input type="number" min="0" step="1" key={String(p.stock)} defaultValue={p.stock??''} placeholder="Sin definir" aria-label={'Stock de '+p.name} className="w-20 bg-stone-800 border border-stone-700 rounded-lg text-xs p-1.5 block" onBlur={e=>{const n=Number(e.target.value);if(e.target.value!==''&&n!==p.stock)void saveCatalog(products.map(x=>x.id===p.id?{...x,stock:n}:x))}} onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur()}}/>
+                        <small>{p.availableStock??0} disponibles</small>
+                      </label>
                       <div className="flex items-center gap-1">
                         <span className="text-xs text-stone-400">S/.</span>
                         <input
@@ -1305,7 +1284,7 @@ export default function App() {
                           p.inStock ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
                         }`}
                       >
-                        {p.inStock ? 'Disponible' : 'Agotado'}
+                        {p.enabled === false ? 'Pausado' : 'Habilitado'}
                       </button>
                     </div>
                   </div>

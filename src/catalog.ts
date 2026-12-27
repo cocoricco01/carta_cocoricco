@@ -1,3 +1,4 @@
+import { DEMO, demoRequest } from './demo';
 export interface Category {
   id: string;
   label: string;
@@ -14,6 +15,7 @@ export function newId(): string {
   return typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 export async function catalogRequest<T>(body?: unknown, token?: string): Promise<T> {
+  if (DEMO) return demoRequest(body, token) as T;
   const response = await fetch('/api/catalog', {
     cache: 'no-store',
     ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) } : {})
