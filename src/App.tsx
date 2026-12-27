@@ -1,4 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import AddProductForm from './AddProductForm';
+import { DEFAULT_CATEGORIES, catalogRequest } from './catalog';
+import type { Category } from './catalog';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Phone,
@@ -28,14 +31,14 @@ import {
 // 📱 CONFIGURACIÓN DEL NÚMERO DEL BOT (DESTINO DE PEDIDOS Y WEB)
 // =============================================================
 // Cambia este número si deseas enviar los pedidos a otro WhatsApp:
-export const BOT_WHATSAPP_NUMBER = '51965691363'; // Con el 51 de Perú
-export const BOT_WHATSAPP_DISPLAY = '965 691 363'; // Formato visual de la barra superior
+export const BOT_WHATSAPP_NUMBER = '51938955940'; // Con el 51 de Perú
+export const BOT_WHATSAPP_DISPLAY = '938 955 940'; // Formato visual de la barra superior
 // =============================================================
 
 interface ProductItem {
   id: string;
   name: string;
-  category: 'fresas' | 'coco_bowl' | 'helados' | 'paletas';
+  category: string;
   sizeDetail: string;
   description: string;
   price: number;
@@ -48,6 +51,15 @@ interface ProductItem {
   nestleOption?: boolean;
 }
 
+interface CatalogData {
+  products: ProductItem[];
+  categories: Category[];
+}
+interface CatalogResponse {
+  catalog: CatalogData | null;
+  revision: string | null;
+  token?: string;
+}
 interface CartItem {
   id: string;
   productId: string;
@@ -260,6 +272,14 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
 
 export default function App() {
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
+  const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminMessage, setAdminMessage] = useState('');
+  const [adminError, setAdminError] = useState('');
+  const adminToken = useRef('');
+  const revision = useRef<string | null>(null);
+  const saving = useRef(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const [activeCategory, setActiveCategory] = useState<string>('todos');
   const [appMode, setAppMode] = useState<'catalogo' | 'delivery'>('catalogo');
   
@@ -296,24 +316,55 @@ export default function App() {
       setAppMode('delivery');
     }
 
-    const saved = localStorage.getItem('cocoricco_carta_v9');
-    if (saved) {
-      try {
-        setProducts(JSON.parse(saved));
-      } catch (e) {
-        console.error('Error loading saved catalog', e);
+    // Existing browser catalog is retained until a shared catalog exists.
+    try {
+      const saved = localStorage.getItem('cocoricco_carta_v9');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) setProducts(parsed);
       }
+    } catch (error) {
+      console.error('Error loading saved catalog', error);
     }
+    let active = true;
+    void catalogRequest<CatalogResponse>().then(data => {
+      if (!active || adminToken.current) return;
+      revision.current = data.revision;
+      if (data.catalog) {
+        setProducts(data.catalog.products);
+        setCategories(data.catalog.categories);
+      }
+    }).catch(() => { /* Keep the original catalog available if the service is offline. */ });
+    return () => { active = false; };
   }, []);
 
-  const saveCatalog = (updated: ProductItem[]) => {
-    setProducts(updated);
-    localStorage.setItem('cocoricco_carta_v9', JSON.stringify(updated));
+  const saveCatalog = async (updated: ProductItem[], nextCategories = categories) => {
+    if (saving.current || !adminToken.current) return false;
+    saving.current = true;
+    setAdminBusy(true);
+    setAdminError('');
+    setAdminMessage('');
+    try {
+      const result = await catalogRequest<{ revision: string }>({
+        action: 'save', catalog: { products: updated, categories: nextCategories }, revision: revision.current
+      }, adminToken.current);
+      revision.current = result.revision;
+      setProducts(updated);
+      setCategories(nextCategories);
+      setAdminMessage('Cambios guardados en la carta para todos los clientes.');
+      return true;
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : 'No se pudo guardar el catálogo.');
+      return false;
+    } finally {
+      saving.current = false;
+      setAdminBusy(false);
+    }
   };
 
-  const resetToDefault = () => {
-    setProducts(DEFAULT_PRODUCTS);
-    localStorage.setItem('cocoricco_carta_v9', JSON.stringify(DEFAULT_PRODUCTS));
+  const resetToDefault = async () => {
+    if (!window.confirm('¿Restaurar el catálogo original? Se quitarán los productos y categorías añadidos y se restablecerán precios y stock.')) return;
+    if (await saveCatalog(DEFAULT_PRODUCTS, DEFAULT_CATEGORIES)) setActiveCategory('todos');
   };
 
   const handleOpenAdmin = () => {
@@ -326,15 +377,30 @@ export default function App() {
     }
   };
 
-  const handleVerifyPassword = (e?: React.FormEvent) => {
+  const handleVerifyPassword = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (passwordInput === '1234') {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const data = await catalogRequest<CatalogResponse>({ action: 'login', password: passwordInput });
+      if (!data.token) throw new Error('No se pudo iniciar sesión.');
+      adminToken.current = data.token;
+      revision.current = data.revision;
+      if (data.catalog) {
+        setProducts(data.catalog.products);
+        setCategories(data.catalog.categories);
+        setActiveCategory('todos');
+      }
       setIsAuthenticated(true);
+      setPasswordInput('');
+      setShowPassword(false);
       setIsAuthModalOpen(false);
       setIsAdminOpen(true);
-      setAuthError('');
-    } else {
-      setAuthError('Contraseña incorrecta. Inténtalo de nuevo.');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'No se pudo iniciar sesión.');
+    } finally {
+      setAuthBusy(false);
     }
   };
 
@@ -342,14 +408,18 @@ export default function App() {
     const updated = products.map((p) =>
       p.id === id ? { ...p, inStock: !p.inStock } : p
     );
-    saveCatalog(updated);
+    void saveCatalog(updated);
   };
 
-  const updatePrice = (id: string, newPrice: number) => {
+  const updatePrice = async (id: string, newPrice: number) => {
+    if (!Number.isFinite(newPrice) || newPrice < 0 || newPrice > 100000) {
+      setAdminError('Ingresa un precio válido.');
+      return false;
+    }
     const updated = products.map((p) =>
-      p.id === id ? { ...p, price: newPrice } : p
+      p.id === id ? { ...p, price: Math.round(newPrice * 100) / 100 } : p
     );
-    saveCatalog(updated);
+    return saveCatalog(updated);
   };
 
   // Customization & Cart handlers
@@ -476,13 +546,7 @@ export default function App() {
     window.open(`https://wa.me/${BOT_WHATSAPP_NUMBER}?text=${encoded}`, '_blank');
   };
 
-  const filteredProducts = products.filter((p) => {
-    if (activeCategory === 'todos') return true;
-    if (activeCategory === 'fresas') return p.category === 'fresas';
-    if (activeCategory === 'coco_bowl') return p.category === 'coco_bowl';
-    if (activeCategory === 'paletas') return p.category === 'paletas';
-    return true;
-  });
+  const filteredProducts = products.filter(p => activeCategory === 'todos' || p.category === activeCategory);
 
   return (
     <div className="min-h-screen bg-[#120A07] text-[#FFF5EB] font-sans selection:bg-[#E84A5F] selection:text-white pb-28">
@@ -598,9 +662,7 @@ export default function App() {
         <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
           {[
             { id: 'todos', label: '⭐ Todos los Productos' },
-            { id: 'fresas', label: '🍓 Fresas con Crema' },
-            { id: 'coco_bowl', label: '🥥 Helados en Coco' },
-            { id: 'paletas', label: '🍧 Paletas Artesanales' }
+            ...categories
           ].map((cat) => (
             <button
               key={cat.id}
@@ -661,15 +723,15 @@ export default function App() {
                       S/. {product.price.toFixed(2)}
                     </span>
                   </div>
-                  <span className="inline-block text-[11px] font-semibold text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2.5 py-0.5 rounded-lg mb-2">
+                  {product.sizeDetail && <span className="inline-block text-[11px] font-semibold text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2.5 py-0.5 rounded-lg mb-2">
                     {product.sizeDetail}
-                  </span>
+                  </span>}
                   <p className="text-xs text-[#BAA79C] leading-relaxed mb-4">{product.description}</p>
                 </div>
 
                 {/* Toppings / Actions */}
                 <div className="pt-3 border-t border-[#2D1810]">
-                  {product.category === 'fresas' && (
+                  {product.category === 'fresas' && Boolean(product.maxToppings || product.maxSyrups) && (
                     <div className="mb-3">
                       <p className="text-[11px] font-bold text-amber-400/90 uppercase tracking-wider mb-0.5 flex items-center gap-1">
                         <Sparkles size={12} className="text-amber-400" />
@@ -1025,7 +1087,7 @@ export default function App() {
                         <label className="block text-[11px] font-bold text-[#A69085] mb-1">Tu Teléfono:</label>
                         <input
                           type="tel"
-                          placeholder="Ej. 965 691 363"
+                          placeholder="Ej. 999 999 999"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
                           className="w-full text-xs p-2.5 rounded-xl border border-[#351C13] bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]"
@@ -1184,6 +1246,7 @@ export default function App() {
                   <h3 className="font-black text-lg text-amber-300">Panel de Control & Precios (Dueño)</h3>
                 </div>
                 <button
+                  disabled={adminBusy}
                   onClick={() => setIsAdminOpen(false)}
                   className="p-1 rounded-full bg-stone-800 text-stone-300 hover:bg-stone-700"
                 >
@@ -1191,6 +1254,14 @@ export default function App() {
                 </button>
               </div>
 
+              <AddProductForm categories={categories} busy={adminBusy} onSave={async (product, category) => {
+                const saved = await saveCatalog([...products, product], category ? [...categories, category] : categories);
+                if (saved) setActiveCategory(product.category);
+                return saved;
+              }} />
+              {adminError && <p role="alert" className="text-xs font-bold text-red-400 mb-3">{adminError}</p>}
+              {adminMessage && <p role="status" className="text-xs font-bold text-emerald-400 mb-3">{adminMessage}</p>}
+              {adminBusy && <p role="status" className="text-xs font-bold text-amber-300 mb-3">Guardando cambios...</p>}
               <div className="space-y-4 mb-6">
                 {products.map((p) => (
                   <div
@@ -1210,14 +1281,25 @@ export default function App() {
                         <span className="text-xs text-stone-400">S/.</span>
                         <input
                           type="number"
-                          step="0.5"
-                          value={p.price}
-                          onChange={(e) => updatePrice(p.id, parseFloat(e.target.value) || 0)}
+                          step="0.01"
+                          min="0"
+                          max="100000"
+                          key={p.price}
+                          defaultValue={p.price}
+                          disabled={adminBusy}
+                          aria-label={`Precio de ${p.name}`}
+                          onBlur={async (e) => {
+                            const input = e.currentTarget;
+                            const price = input.value.trim() === '' ? NaN : Number(input.value);
+                            if (price !== p.price && !(await updatePrice(p.id, price))) input.value = String(p.price);
+                          }}
+                          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                           className="w-16 bg-stone-800 border border-stone-700 rounded-lg text-xs font-bold p-1.5 text-center text-amber-300 focus:outline-none focus:border-amber-400"
                         />
                       </div>
 
                       <button
+                        disabled={adminBusy}
                         onClick={() => toggleStock(p.id)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
                           p.inStock ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
@@ -1230,14 +1312,23 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="flex justify-between items-center pt-4 border-t border-stone-800">
+              <div className="flex flex-wrap gap-3 justify-between items-center pt-4 border-t border-stone-800">
                 <button
+                  disabled={adminBusy}
                   onClick={resetToDefault}
                   className="text-xs text-stone-400 hover:text-white flex items-center gap-1.5"
                 >
                   <RefreshCw size={13} /> Restaurar Catálogo Original
                 </button>
+                <button type="button" disabled={adminBusy} onClick={() => {
+                  adminToken.current = '';
+                  setIsAuthenticated(false);
+                  setIsAdminOpen(false);
+                  setAdminError('');
+                  setAdminMessage('');
+                }} className="text-xs text-stone-400 hover:text-white">Cerrar sesión</button>
                 <button
+                  disabled={adminBusy}
                   onClick={() => setIsAdminOpen(false)}
                   className="bg-amber-400 hover:bg-amber-300 text-[#2C1810] font-black text-xs px-5 py-2.5 rounded-xl"
                 >
@@ -1263,13 +1354,15 @@ export default function App() {
                 <Lock size={20} />
               </div>
               <h3 className="font-extrabold text-lg text-[#FFF5EB] mb-1">Acceso Administrativo</h3>
-              <p className="text-xs text-[#A69085] mb-4">Ingresa el PIN de administrador para editar precios.</p>
+              <p className="text-xs text-[#A69085] mb-4">Ingresa tu contraseña de administrador para gestionar la carta.</p>
 
               <form onSubmit={handleVerifyPassword}>
                 <div className="relative mb-3">
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    placeholder="PIN (1234)"
+                    placeholder="Contraseña Admin"
+                    autoComplete="current-password"
+                    disabled={authBusy}
                     value={passwordInput}
                     onChange={(e) => setPasswordInput(e.target.value)}
                     className="w-full text-center text-lg tracking-widest font-black p-3 rounded-2xl border border-[#351C13] bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]"
@@ -1288,6 +1381,7 @@ export default function App() {
                 <div className="flex gap-2">
                   <button
                     type="button"
+                    disabled={authBusy}
                     onClick={() => setIsAuthModalOpen(false)}
                     className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-[#2A160F] text-stone-300 hover:bg-[#381D14]"
                   >
@@ -1295,9 +1389,10 @@ export default function App() {
                   </button>
                   <button
                     type="submit"
+                    disabled={authBusy}
                     className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-[#E84A5F] text-white hover:bg-[#D43B50]"
                   >
-                    Entrar
+                    {authBusy ? 'Entrando...' : 'Entrar'}
                   </button>
                 </div>
               </form>
