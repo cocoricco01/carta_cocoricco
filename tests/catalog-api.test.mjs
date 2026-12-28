@@ -1,92 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import handler from '../api/catalog.js';
 
-test('admin login, catalog validation, shared persistence and revision protection', async () => {
-  const folder = await mkdtemp(join(tmpdir(), 'cocoricco-test-'));
-  process.env.CATALOG_LOCAL_FILE = join(folder, 'catalog.json');
-  process.env.ADMIN_PASSWORD = 'test-password-not-production';
-  const call = async (method, body, token) => {
-    let result;
-    const req = { method, body, headers: token ? { authorization: `Bearer ${token}` } : {} };
-    const res = { statusCode: 200, setHeader() {}, end(raw) { result = JSON.parse(raw); } };
-    await handler(req, res);
-    return { status: res.statusCode, ...result };
-  };
-  try {
-    assert.deepEqual(await call('GET'), {status:200,catalog:null,revision:null});
-    assert.equal((await call('POST',{action:'login',password:'incorrecta'})).status,401);
-    const login = await call('POST',{action:'login',password:process.env.ADMIN_PASSWORD});
-    assert.equal(login.status,200);
-    const data = {
-      categories:[{id:'raspadillas',label:'Raspadillas'}],
-      products:[{id:'nuevo',category:'raspadillas',name:'Raspadilla de fresa',description:'',sizeDetail:'',price:5.5,image:'./assets/fresas-5oz.jpg',inStock:true,toppings:[]}]
-    };
-    assert.equal((await call('POST',{action:'save',catalog:data,revision:null})).status,401);
-    const bad = await call('POST',{action:'save',catalog:{...data,products:[{...data.products[0],price:-1}]},revision:null},login.token);
-    assert.equal(bad.status,400);
-    const save = await call('POST',{action:'save',catalog:data,revision:null},login.token);
-    assert.equal(save.status,200);
-    assert.ok(save.revision);
-    const read = await call('GET');
-    assert.deepEqual(read.catalog,data);
-    assert.equal(read.revision,save.revision);
-    assert.equal((await call('POST',{action:'save',catalog:data,revision:null},login.token)).status,409);
-    const changed = {...data,products:[{...data.products[0],price:7.25,inStock:false}]};
-    const update = await call('POST',{action:'save',catalog:changed,revision:save.revision},login.token);
-    assert.equal(update.status,200);
-    assert.deepEqual((await call('GET')).catalog,changed);
-  } finally { await rm(folder,{recursive:true,force:true}); }
-});
-
-test('GitHub adapter uses repository-only token, SHA and preserves Unicode', async () => {
-  delete process.env.CATALOG_LOCAL_FILE;
-  process.env.GITHUB_CATALOG_REPO = 'example/carta';
-  process.env.GITHUB_CATALOG_TOKEN = 'mock-test-token';
-  process.env.GITHUB_CATALOG_BRANCH = 'main';
-  process.env.ADMIN_PASSWORD = 'mock-admin';
-  const originalFetch = globalThis.fetch;
-  let raw = null, sha = null, writes = 0;
-  globalThis.fetch = async (url, options) => {
-    assert.equal(options.headers.Authorization, 'Bearer mock-test-token');
-    const json = (status, object) => new Response(JSON.stringify(object), {status});
-    if (url.includes('/branches/')) return json(200, {name:'main'});
-    assert.ok(url.startsWith('https://api.github.com/repos/example/carta/contents/catalogo-datos.json'));
-    if (options.method === 'PUT') {
-      const body = JSON.parse(options.body);
-      assert.equal(body.branch,'main');
-      if (sha) assert.equal(body.sha,sha);
-      raw = Buffer.from(body.content,'base64').toString('utf8');
-      sha = `test-sha-${++writes}`;
-      return json(200,{content:{sha}});
-    }
-    if (!raw) return json(404,{message:'Not Found'});
-    return json(200,{sha,encoding:'base64',content:Buffer.from(raw).toString('base64')});
-  };
-  const call = async (method, body, token) => {
-    let result;
-    const req = {method,body,headers: token?{authorization:`Bearer ${token}`}:{}};
-    const res = {statusCode:200,setHeader(){},end(value){result=JSON.parse(value)}};
-    await handler(req,res);
-    return {status:res.statusCode,...result};
-  };
-  try {
-    const login = await call('POST',{action:'login',password:'mock-admin'});
-    assert.equal(login.status,200);
-    const catalog = {categories:[{id:'coco',label:'Cocó'}],products:[{id:'p',name:'Helado de lúcuma',category:'coco',price:6,image:'./assets/logo.png',description:'Descripción',sizeDetail:'',inStock:true,toppings:[]}]};
-    const created = await call('POST',{action:'save',catalog,revision:null},login.token);
-    assert.equal(created.status,200);
-    assert.deepEqual((await call('GET')).catalog,catalog);
-    const updated = await call('POST',{action:'save',catalog,revision:created.revision},login.token);
-    assert.equal(updated.status,200);
-    assert.equal(writes,2);
-  } finally {
-    globalThis.fetch = originalFetch;
-    delete process.env.GITHUB_CATALOG_REPO;
-    delete process.env.GITHUB_CATALOG_TOKEN;
-    delete process.env.GITHUB_CATALOG_BRANCH;
+const base='https://backend.invalid';
+const json=(status,body)=>new Response(JSON.stringify(body),{status});
+function call(method,body,authorization){
+  const result={headers:{}};
+  const req={method,body,headers:authorization?{authorization}:{}};
+  const res={setHeader(k,v){result.headers[k]=v},status(n){result.status=n;return this},json(body){result.body=body;return this}};
+  return handler(req,res).then(()=>result);
+}
+async function isolated(mock,fn){
+  const previousFetch=globalThis.fetch;
+  const oldUrl=process.env.BOT_API_URL,oldSecret=process.env.PROXY_SHARED_SECRET;
+  process.env.BOT_API_URL=base+'/';
+  process.env.PROXY_SHARED_SECRET='mock-proxy-secret';
+  const requests=[];
+  globalThis.fetch=async (url,options)=>{requests.push({url,options});assert.equal(url,base+'/api/catalog');return mock(options)};
+  try{await fn(requests)}finally{
+    globalThis.fetch=previousFetch;
+    if(oldUrl===undefined)delete process.env.BOT_API_URL;else process.env.BOT_API_URL=oldUrl;
+    if(oldSecret===undefined)delete process.env.PROXY_SHARED_SECRET;else process.env.PROXY_SHARED_SECRET=oldSecret;
   }
+}
+test('catálogo público: proxy GET conserva datos compartidos, disponibilidad y Unicode',async()=>{
+  const catalog={products:[{id:'fresas',name:'Fresas con crema',inventoryMode:'availability',available:true,availableStock:null},{id:'paleta',name:'Paleta de lúcuma',inventoryMode:'quantity',availableStock:3}]};
+  await isolated(async options=>{assert.equal(options.method,'GET');assert.equal(options.body,undefined);assert.equal(options.headers.Authorization,undefined);assert.equal(options.headers['X-Proxy-Secret'],'mock-proxy-secret');return json(200,{catalog,revision:'9'})},async requests=>{
+    const res=await call('GET');assert.equal(res.status,200);assert.deepEqual(res.body,{catalog,revision:'9'});assert.equal(res.headers['Cache-Control'],'no-store');assert.equal(requests.length,1);
+  });
+});
+test('proxy POST: autorización, cuerpo y mensaje de conflicto se conservan',async()=>{
+  const body={action:'save',revision:'5',catalog:{products:[]}};
+  await isolated(async options=>{assert.equal(options.method,'POST');assert.equal(options.headers.Authorization,'Bearer test-token');assert.deepEqual(JSON.parse(options.body),body);return json(409,{error:'El inventario cambió'})},async requests=>{
+    const res=await call('POST',body,'Bearer test-token');assert.equal(res.status,409);assert.deepEqual(res.body,{error:'El inventario cambió'});assert.equal(requests.length,1);
+  });
+});
+test('checkout aislado: retransmite pedido y código del motor, no inventa confirmación',async()=>{
+  const body={action:'checkout',items:[{productId:'fresas',quantity:2}],payment:'Efectivo Contra Entrega',address:'Calle de prueba'};
+  await isolated(async options=>{assert.deepEqual(JSON.parse(options.body),body);return json(200,{id:'CR-ABCDEF123456',subtotal:24})},async requests=>{
+    const res=await call('POST',body);assert.equal(res.status,200);assert.deepEqual(res.body,{id:'CR-ABCDEF123456',subtotal:24});assert.equal(requests.length,1);
+  });
+});
+test('sin conexión a Render devuelve 503, sin pedido simulado',async()=>{
+  await isolated(async()=>{throw new Error('offline')},async()=>{
+    const res=await call('GET');assert.equal(res.status,503);assert.match(res.body.error,/no disponible/);
+  });
+});
+test('método no admitido se rechaza sin llamar al bot',async()=>{
+  await isolated(async()=>{throw new Error('No se debe llamar')},async requests=>{
+    const res=await call('DELETE');assert.equal(res.status,405);assert.equal(requests.length,0);
+  });
 });
