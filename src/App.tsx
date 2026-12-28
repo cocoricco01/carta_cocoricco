@@ -23,8 +23,6 @@ import {
   Minus,
   Trash2,
   Sparkles,
-  ShoppingBag,
-  Info,
   CreditCard,
   Banknote,
   Smartphone,
@@ -343,7 +341,7 @@ export default function App() {
     if(DEMO) window.addEventListener('coco-demo-change',changed);
     return()=>{active=false;clearInterval(tick);window.removeEventListener('focus',refresh);window.removeEventListener('coco-demo-change',changed)};
   },[]);
-  useEffect(()=>{if(!storeStatus.open){setIsCartOpen(false);setCustomizingProduct(null);setSelectedProductView(null)}},[storeStatus.open]);
+  useEffect(()=>{if(!storeStatus.open){setIsCartOpen(false);setCustomizingProduct(null);if(appMode==='delivery')setSelectedProductView(null)}},[storeStatus.open,appMode]);
   const saveCatalog = async (updated: ProductItem[], nextCategories = categories) => {
     if (saving.current || !adminToken.current) return false;
     saving.current = true;
@@ -532,123 +530,50 @@ export default function App() {
     finally{setCheckoutBusy(false);void catalogRequest<CatalogResponse>().then(applyCatalog).catch(()=>{})}
   };
 
-  const filteredProducts = products.filter(p => !p.archived && (activeCategory === 'todos' || p.category === activeCategory));
+  const isCarta = appMode === 'catalogo';
+  const filteredProducts = products.filter(p => !p.archived && (isCarta || p.inStock) && (activeCategory === 'todos' || p.category === activeCategory));
 
   return (
-    <div className="min-h-screen bg-[#120A07] text-[#FFF5EB] font-sans selection:bg-[#E84A5F] selection:text-white pb-28">
-      <div inert={!storeStatus.open ? true : undefined}>
-      {/* TOP NOTIFICATION BAR */}
-      <div className="bg-[#0A0503] text-[#E0D0C5] px-4 py-2 text-xs md:text-sm font-medium flex items-center justify-between border-b border-[#2A1710]">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span className="text-[#D6C7BC]">🍓 Fresas con Crema, Helados en Coco & Paletas • Jaén</span>
-        </div>
-        <div className="flex items-center gap-4">
-          <a
-            href={`https://wa.me/${BOT_WHATSAPP_NUMBER}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 text-amber-400 hover:text-amber-300 font-bold transition-colors"
-          >
-            <Phone size={14} />
-            <span className="hidden sm:inline">WhatsApp:</span> {BOT_WHATSAPP_DISPLAY}
-          </a>
-          <button
-            onClick={handleOpenAdmin}
-            className="text-xs bg-[#24130C] hover:bg-[#341B12] px-2.5 py-1 rounded-lg text-amber-200/80 border border-[#3D2015] flex items-center gap-1 transition-colors"
-          >
-            <Sliders size={12} />
-            <span className="hidden md:inline">Admin</span>
-          </button>
-        </div>
-      </div>
-
-      {/* HEADER WITH NATIVE DARK MINIMALIST TOGGLE */}
-      <header className="sticky top-0 z-40 bg-[#160D09]/95 backdrop-blur-md border-b border-[#2E1811] px-4 py-3 shadow-md">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#E84A5F]/80 shadow-md bg-[#24130C] p-0.5">
-              <img src="./assets/logo.png" alt="Coco Ricco Logo" className="w-full h-full object-contain" />
+    <div className={`min-h-screen font-sans selection:bg-[#E84A5F] selection:text-white pb-28 ${isCarta?'bg-[#FFF7EB] text-[#54271F]':'bg-[#120A07] text-[#FFF5EB]'}`}>
+      <div inert={!isCarta && !storeStatus.open ? true : undefined}>
+      <header className={`border-b px-3 sm:px-4 py-3 ${isCarta?'bg-[#FFF9F0] border-[#E9D9C0]':'bg-[#160D09] border-[#2E1811]'}`}>
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <img src="./assets/logo.png" alt="Corri, logo de Coco Ricco" className="w-16 h-16 sm:w-20 sm:h-20 object-contain rounded-lg" />
+              <div><h1 className={`font-black text-lg sm:text-2xl leading-tight ${isCarta?'text-[#658828]':'text-[#FFF5EB]'}`}>COCO <span className="text-[#D83E65]">RICCO</span></h1><p className={`text-[11px] font-semibold ${isCarta?'text-[#78564A]':'text-[#A69085]'}`}>Heladería artesanal</p></div>
             </div>
-            <div>
-              <h1 className="text-xl md:text-2xl font-black tracking-tight text-[#FFF5EB] flex items-center gap-1.5">
-                COCO RICCO <span className="text-[#E84A5F]">🍓</span>
-              </h1>
-              <p className="text-[11px] text-[#A69085] font-medium">Fresas con Crema & Heladería Artesanal</p>
+            <div className="flex items-center gap-2">
+              {!isCarta && <a href={`https://wa.me/${BOT_WHATSAPP_NUMBER}`} target="_blank" rel="noreferrer" aria-label="WhatsApp Coco Ricco" className="p-2 text-amber-400"><Phone size={18}/></a>}
+              <button onClick={handleOpenAdmin} aria-label="Administración" className={`p-2 rounded-xl border ${isCarta?'border-[#E9D9C0] text-[#54271F]':'border-[#3D2015] text-amber-200'}`}><Sliders size={18}/></button>
             </div>
           </div>
-
-          {/* MODE TOGGLE: CARTA vs DELIVERY */}
-          <div className="flex items-center bg-[#22130D] p-1 rounded-2xl border border-[#3A1F16]">
-            <button
-              onClick={() => setAppMode('catalogo')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                appMode === 'catalogo'
-                  ? 'bg-[#3D2015] text-amber-200 shadow-sm border border-amber-500/20'
-                  : 'text-[#968075] hover:text-[#FFF5EB]'
-              }`}
-            >
-              📋 Carta
-            </button>
-            <button
-              onClick={() => setAppMode('delivery')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                appMode === 'delivery'
-                  ? 'bg-[#E84A5F] text-white shadow-md'
-                  : 'text-[#968075] hover:text-[#E84A5F]'
-              }`}
-            >
-              🛵 Delivery
-              {cart.length > 0 && (
-                <span className="bg-white text-[#E84A5F] px-1.5 py-0.2 rounded-full text-[10px] font-black">
-                  {cart.length}
-                </span>
-              )}
-            </button>
+          <div className={`grid grid-cols-2 gap-1 p-1 rounded-2xl border ${isCarta?'border-[#E84A5F] bg-[#FFF4E4]':'border-[#3A1F16] bg-[#22130D]'}`}>
+            <button onClick={()=>{setAppMode('catalogo');setSelectedProductView(null);setIsCartOpen(false);setCustomizingProduct(null)}} aria-pressed={isCarta} className={`px-3 py-2 rounded-xl text-sm font-bold ${isCarta?'bg-[#D83E65] text-white':'text-[#D6C7BC]'}`}>🍨 Carta del local</button>
+            <button onClick={()=>{setAppMode('delivery');setSelectedProductView(null)}} aria-pressed={!isCarta} className={`px-3 py-2 rounded-xl text-sm font-bold ${!isCarta?'bg-[#E84A5F] text-white':'text-[#54271F]'}`}>🛵 Delivery {cart.length>0 && `(${cart.length})`}</button>
           </div>
         </div>
       </header>
-
-      {/* HERO BANNER */}
-      <section className="max-w-6xl mx-auto px-4 pt-5 pb-3">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#20100A] via-[#331910] to-[#20100A] border border-[#3E2016] text-[#FFF5EB] p-6 md:p-8 shadow-2xl">
-          <div className="relative z-10 max-w-xl">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E84A5F]/20 text-[#FF758F] border border-[#E84A5F]/40 text-xs font-bold tracking-wide uppercase mb-3">
-              <Sparkles size={13} className="text-[#FF758F]" /> {appMode === 'delivery' ? 'Delivery Express Jaén' : 'Recetas 100% Artesanales'}
-            </span>
-            <h2 className="text-2xl md:text-3xl font-black leading-tight mb-2 text-[#FFF5EB]">
-              {appMode === 'delivery' ? (
-                <>Arma tu pedido y recíbelo en tu puerta 🛵🍓</>
-              ) : (
-                <>Fresas seleccionadas con crema y helados reales 🍨✨</>
-              )}
-            </h2>
-            <p className="text-[#C4B2A7] text-xs md:text-sm mb-4">
-              {appMode === 'delivery'
-                ? 'Elige tus vasos, selecciona tus toppings favoritos, coloca tu dirección y te lo despachamos en 20-30 min.'
-                : '17 toppings oficiales, cáscaras reales de coco y paletas rellenas con leche Nestlé.'}
-            </p>
-            {appMode === 'catalogo' ? (
-              <button
-                onClick={() => setAppMode('delivery')}
-                className="bg-[#E84A5F] hover:bg-[#D43B50] text-white font-bold px-5 py-2.5 rounded-2xl text-xs md:text-sm flex items-center gap-2 shadow-lg transition-all"
-              >
-                <ShoppingBag size={16} /> Hacer Pedido para Delivery
-              </button>
-            ) : (
-              <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold bg-white/5 border border-white/10 px-3.5 py-1.5 rounded-xl backdrop-blur-sm w-fit">
-                <MapPin size={14} className="text-[#E84A5F]" /> Envíos a todo Jaén • Pagos con Yape/Plin o Contra Entrega
-              </div>
-            )}
+      {isCarta ? (
+        <section className="max-w-6xl mx-auto px-3 pt-4 pb-1">
+          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-[#651F21]">Nuestra carta</h2>
+          {offline && <p role="status" className="mt-2 text-xs font-semibold text-[#93421F]">No pudimos actualizar la carta. Los precios que se muestran son de referencia.</p>}
+        </section>
+      ) : (
+        <section className="max-w-6xl mx-auto px-4 pt-5 pb-3">
+          <div className="rounded-3xl bg-[#20100A] border border-[#3E2016] p-5">
+            <h2 className="text-xl font-black">Arma tu pedido para delivery 🛵</h2>
+            <p className="mt-2 text-xs text-[#C4B2A7]">Elige tus productos disponibles, personalízalos e indica tu dirección.</p>
+            <p className="mt-3 text-xs text-amber-300 flex items-center gap-1"><MapPin size={14}/> Jaén · Yape, Plin o contra entrega</p>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* CATEGORY FILTER */}
-      <section className="max-w-6xl mx-auto px-4 py-2 sticky top-[62px] z-30 bg-[#120A07]/90 backdrop-blur-md">
+      <section className="max-w-6xl mx-auto px-3 py-2">
         <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
           {[
-            { id: 'todos', label: '⭐ Todos los Productos' },
+            { id: 'todos', label: 'Todos' },
             ...categories
           ].map((cat) => (
             <button
@@ -656,8 +581,8 @@ export default function App() {
               onClick={() => setActiveCategory(cat.id)}
               className={`px-4 py-2 rounded-2xl text-xs md:text-sm font-bold whitespace-nowrap transition-all ${
                 activeCategory === cat.id
-                  ? 'bg-[#E84A5F] text-white shadow-md'
-                  : 'bg-[#22130D] text-[#A69085] hover:bg-[#2C1911] border border-[#351C14]'
+                  ? isCarta?'bg-[#658828] text-white shadow-sm':'bg-[#E84A5F] text-white shadow-md'
+                  : isCarta?'bg-[#FFF9F0] text-[#54271F] border border-[#8CA542]':'bg-[#22130D] text-[#A69085] hover:bg-[#2C1911] border border-[#351C14]'
               }`}
             >
               {cat.label}
@@ -667,7 +592,27 @@ export default function App() {
       </section>
 
       {/* PRODUCTS GRID */}
-      <main className="max-w-6xl mx-auto px-4 py-4">
+      <main className="max-w-6xl mx-auto px-3 sm:px-4 py-3">
+        {filteredProducts.length===0 && <p className="py-5 text-center text-sm">{isCarta?'No hay productos en esta categoría.':'Por ahora no hay productos disponibles en esta categoría para delivery.'}</p>}
+        {isCarta ? (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-5">
+            {filteredProducts.map(product=>(
+              <article key={product.id} className="min-w-0 overflow-hidden rounded-2xl border border-[#E8D9C6] bg-[#FFFCF6] shadow-sm flex flex-col">
+                <button onClick={()=>setSelectedProductView(product)} aria-label={`Ver detalles de ${product.name}`} className="w-full aspect-[4/5] bg-[#F5E9D8] overflow-hidden">
+                  <img src={product.image} alt={product.name} loading="lazy" className="w-full h-full object-contain" />
+                </button>
+                <div className="p-2.5 sm:p-3 flex flex-col flex-1">
+                  <h3 className="font-extrabold text-sm sm:text-base leading-tight text-[#651F21]">{product.name}</h3>
+                  {product.sizeDetail && <p className="mt-1 text-[11px] text-[#78564A] leading-snug">{product.sizeDetail}</p>}
+                  <div className="mt-auto pt-2 flex flex-wrap items-center justify-between gap-1">
+                    <span className="rounded-full bg-[#FCE0E6] px-2 py-1 text-sm font-black text-[#B92950] whitespace-nowrap">S/ {product.price.toFixed(2)}</span>
+                    <button onClick={()=>setSelectedProductView(product)} className="flex items-center gap-0.5 text-xs font-bold text-[#4E711C] py-1.5">Ver detalle <ChevronRight size={13}/></button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredProducts.map((product) => (
             <motion.div
@@ -730,7 +675,6 @@ export default function App() {
                     </div>
                   )}
 
-                  {appMode === 'delivery' ? (
                     <button
                       disabled={!product.inStock || !storeStatus.open}
                       onClick={() => openCustomizer(product)}
@@ -742,19 +686,12 @@ export default function App() {
                     >
                       <ShoppingCart size={16} /> Personalizar & Agregar
                     </button>
-                  ) : (
-                    <button
-                      onClick={() => setSelectedProductView(product)}
-                      className="w-full py-2.5 px-4 rounded-2xl font-bold text-xs text-[#FFF5EB] bg-[#2A160F] hover:bg-[#381D14] border border-[#3E2117] transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <Info size={15} className="text-amber-400" /> Ver Detalles & Fotos
-                    </button>
-                  )}
                 </div>
               </div>
             </motion.div>
           ))}
         </div>
+        )}
       </main>
 
       {/* FLOATING CART BAR FOR MOBILE & DESKTOP (DELIVERY MODE) */}
@@ -1167,7 +1104,7 @@ export default function App() {
                     <Send size={18} /> Confirmar y Enviar Pedido a WhatsApp
                   </button>
                   <p className="text-[10px] text-center text-[#A69085] mt-2 font-medium">
-                    ⚡ Nuestro Bot 24/7 procesará tu orden y notificará de inmediato al motorizado en Jaén.
+                    Nuestro bot procesará tu pedido y solicitará el reparto al confirmarlo.
                   </p>
                 </div>
               )}
@@ -1184,9 +1121,9 @@ export default function App() {
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-[#1C100B] text-[#FFF5EB] border border-[#381F17] rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
+              className={`rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl ${isCarta?'bg-[#FFFCF6] text-[#54271F] border border-[#E8D9C6]':'bg-[#1C100B] text-[#FFF5EB] border border-[#381F17]'}`}
             >
-              <div className="relative h-80 sm:h-96 bg-[#160D09] flex items-center justify-center p-3 overflow-hidden">
+              <div className={`relative h-64 sm:h-80 flex items-center justify-center p-3 overflow-hidden ${isCarta?'bg-[#F5E9D8]':'bg-[#160D09]'}`}>
                 <img
                   src={selectedProductView.image}
                   alt={selectedProductView.name}
@@ -1201,23 +1138,23 @@ export default function App() {
               </div>
               <div className="p-6">
                 <div className="flex justify-between items-baseline mb-2">
-                  <h3 className="font-extrabold text-xl text-[#FFF5EB]">{selectedProductView.name}</h3>
+                  <h3 className="font-extrabold text-xl">{selectedProductView.name}</h3>
                   <span className="text-2xl font-black text-[#E84A5F]">
                     S/. {selectedProductView.price.toFixed(2)}
                   </span>
                 </div>
-                <p className="text-xs font-bold text-amber-400 mb-3">{selectedProductView.sizeDetail}</p>
-                <p className="text-sm text-[#C4B2A7] leading-relaxed mb-6">{selectedProductView.description}</p>
+                <p className={`text-xs font-bold mb-3 ${isCarta?'text-[#658828]':'text-amber-400'}`}>{selectedProductView.sizeDetail}</p>
+                <p className={`text-sm leading-relaxed mb-6 ${isCarta?'text-[#78564A]':'text-[#C4B2A7]'}`}>{selectedProductView.description}</p>
 
                 <button
                   onClick={() => {
+                    if(isCarta){setSelectedProductView(null);return}
                     setSelectedProductView(null);
-                    setAppMode('delivery');
                     openCustomizer(selectedProductView);
                   }}
                   className="w-full bg-[#E84A5F] hover:bg-[#D43B50] text-white font-bold py-3 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg"
                 >
-                  <ShoppingCart size={16} /> Pedir este Producto para Delivery
+                  {isCarta ? "Cerrar detalle" : <><ShoppingCart size={16} /> Personalizar y agregar</>}
                 </button>
               </div>
             </motion.div>
@@ -1226,7 +1163,7 @@ export default function App() {
       </AnimatePresence>
 
       </div>
-      {!storeStatus.open && <ClosedOverlay store={storeStatus} offline={offline} onAdmin={handleOpenAdmin}/>}
+      {!isCarta && !storeStatus.open && <ClosedOverlay store={storeStatus} offline={offline} onAdmin={handleOpenAdmin} onCatalog={()=>setAppMode('catalogo')}/>}
       {DEMO && <DemoPanel/>}
       {/* ADMIN CONTROL PANEL */}
       <AnimatePresence>
