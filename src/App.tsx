@@ -125,7 +125,7 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
     inStock: true,
     maxToppings: 4,
     maxSyrups: 3,
-    toppings: OFFICIAL_TOPPINGS
+    toppings: OFFICIAL_TOPPINGS, syrups: OFFICIAL_SYRUPS
   },
   {
     id: 'fresas-vaso-10oz',
@@ -139,7 +139,7 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
     inStock: true,
     maxToppings: 4,
     maxSyrups: 3,
-    toppings: OFFICIAL_TOPPINGS
+    toppings: OFFICIAL_TOPPINGS, syrups: OFFICIAL_SYRUPS
   },
   {
     id: 'fresas-vaso-8oz',
@@ -153,7 +153,7 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
     inStock: true,
     maxToppings: 2,
     maxSyrups: 2,
-    toppings: OFFICIAL_TOPPINGS
+    toppings: OFFICIAL_TOPPINGS, syrups: OFFICIAL_SYRUPS
   },
   {
     id: 'fresas-vaso-5oz',
@@ -167,7 +167,7 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
     inStock: true,
     maxToppings: 1,
     maxSyrups: 1,
-    toppings: ['Chispas de Chocolate', 'Fudge Casero', 'Leche Condensada', 'Chantilly']
+    toppings: OFFICIAL_TOPPINGS, syrups: OFFICIAL_SYRUPS
   },
 
   // HELADOS EN TAZÓN DE COCO REAL
@@ -176,14 +176,14 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
     name: 'Helado en Tazón de Coco Natural',
     category: 'coco_bowl',
     sizeDetail: 'Servido en coco 100% natural',
-    description: 'Helado artesanal ultra cremoso servido directamente en cáscara real de coco con topping a elección.',
+    description: 'Helado artesanal ultra cremoso servido directamente en cáscara real de coco.',
     price: 12.0,
     image: '/assets/coco-natural-real.jpg',
     badge: '🥥 100% Coco Real',
     inStock: true,
-    maxToppings: 2,
-    maxSyrups: 2,
-    toppings: ['Coco Rallado', 'Fudge Casero', 'Leche Condensada', 'Maní Tostado']
+    maxToppings: 0,
+    maxSyrups: 0,
+    toppings: []
   },
   {
     id: 'helado-coco-maracuya-bowl',
@@ -195,9 +195,9 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
     image: '/assets/coco-maracuya-real.jpg',
     badge: '🔥 Tropical',
     inStock: true,
-    maxToppings: 2,
-    maxSyrups: 2,
-    toppings: ['Sirope Maracuyá', 'Coco Rallado', 'Fudge Casero', 'Leche Condensada']
+    maxToppings: 0,
+    maxSyrups: 0,
+    toppings: []
   },
 
   // PALETAS ARTESANALES (CON O SIN LECHE NESTLÉ)
@@ -468,8 +468,8 @@ export default function App() {
       sizeDetail: customizingProduct.sizeDetail,
       price: customizingProduct.price,
       quantity: tempQty,
-      selectedToppings: tempToppings,
-      selectedSyrups: tempSyrups,
+      selectedToppings: current.category==='fresas'?tempToppings:[],
+      selectedSyrups: current.category==='fresas'?tempSyrups:[],
       nestleChoice: customizingProduct.nestleOption ? tempNestle : undefined,
       notes: tempNotes
     };
@@ -639,7 +639,7 @@ export default function App() {
                 </div>
 
                 {/* TOPPINGS SELECTION */}
-                {customizingProduct.maxToppings && customizingProduct.maxToppings > 0 && (
+                {customizingProduct.category==='fresas' && !!customizingProduct.maxToppings && customizingProduct.maxToppings > 0 && (
                   <div className="mb-5 bg-[#F7F1E7] p-4 rounded-2xl border border-[#E4D9CB]">
                     <div className="flex justify-between items-center mb-2.5">
                       <label className="text-xs font-black text-[#472F2A] uppercase tracking-wider">
@@ -673,7 +673,7 @@ export default function App() {
                 )}
 
                 {/* SYRUPS SELECTION */}
-                {customizingProduct.maxSyrups && customizingProduct.maxSyrups > 0 && (
+                {customizingProduct.category==='fresas' && !!customizingProduct.maxSyrups && customizingProduct.maxSyrups > 0 && (
                   <div className="mb-5 bg-[#F7F1E7] p-4 rounded-2xl border border-[#E4D9CB]">
                     <div className="flex justify-between items-center mb-2.5">
                       <label className="text-xs font-black text-[#472F2A] uppercase tracking-wider">
@@ -1092,7 +1092,7 @@ export default function App() {
                       <img src={p.image} alt={p.name} className="w-12 h-12 rounded-xl object-cover" />
                       <div>
                         <p className="text-xs font-bold text-white">{p.name}</p>
-                        <p className="text-[11px] text-stone-400">{p.sizeDetail}</p><label className="block text-[11px] text-amber-300 mt-1">Cambiar foto<input type="file" accept="image/jpeg,image/png,image/webp" disabled={adminBusy} className="block w-full text-[10px] text-stone-400" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const image=await prepareImage(file);await saveCatalog(products.map(x=>x.id===p.id?{...x,image}:x))}catch(err){setAdminError((err as Error).message)}}}/></label><details className="text-xs mt-1"><summary>Complementos</summary><form className="space-y-1" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const split=(k:string)=>String(f.get(k)||'').split(',').map(x=>x.trim()).filter(Boolean);void saveCatalog(products.map(x=>x.id===p.id?{...x,toppings:split('toppings'),syrups:split('syrups'),maxToppings:Number(f.get('maxToppings')),maxSyrups:Number(f.get('maxSyrups')),nestleOption:f.get('nestle')==='on'}:x))}}><label>Toppings<input name="toppings" defaultValue={p.toppings.join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxToppings" type="number" min="0" max="20" defaultValue={p.maxToppings||0} className="w-14 bg-stone-800 p-1 rounded"/></label><label>Jarabes<input name="syrups" defaultValue={(p.syrups||[]).join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxSyrups" type="number" min="0" max="20" defaultValue={p.maxSyrups||0} className="w-14 bg-stone-800 p-1 rounded"/></label><label><input name="nestle" type="checkbox" defaultChecked={p.nestleOption}/> Opción Nestlé</label><button className="bg-amber-500 text-black p-1 rounded" type="submit">Guardar complementos</button></form></details>
+                        <p className="text-[11px] text-stone-400">{p.sizeDetail}</p><label className="block text-[11px] text-amber-300 mt-1">Cambiar foto<input type="file" accept="image/jpeg,image/png,image/webp" disabled={adminBusy} className="block w-full text-[10px] text-stone-400" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const image=await prepareImage(file);await saveCatalog(products.map(x=>x.id===p.id?{...x,image}:x))}catch(err){setAdminError((err as Error).message)}}}/></label>{p.category==='fresas'&&<details className="text-xs mt-1"><summary>Complementos de fresas</summary><form className="space-y-1" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const split=(k:string)=>String(f.get(k)||'').split(',').map(x=>x.trim()).filter(Boolean);void saveCatalog(products.map(x=>x.category==='fresas'?{...x,toppings:split('toppings'),syrups:split('syrups'),...(x.id===p.id?{maxToppings:Number(f.get('maxToppings')),maxSyrups:Number(f.get('maxSyrups'))}:{})}:x))}}><p className="text-stone-400">Lista común para todos los tamaños; los máximos son solo para este producto.</p><label>Toppings<input name="toppings" defaultValue={p.toppings.join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxToppings" type="number" min="0" max="20" defaultValue={p.maxToppings||0} className="w-14 bg-stone-800 p-1 rounded"/></label><label>Jarabes<input name="syrups" defaultValue={(p.syrups||[]).join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxSyrups" type="number" min="0" max="20" defaultValue={p.maxSyrups||0} className="w-14 bg-stone-800 p-1 rounded"/></label><button className="bg-amber-500 text-black p-1 rounded" type="submit">Guardar complementos</button></form></details>}{p.category==='paletas'&&<label className="block text-xs mt-1"><input type="checkbox" checked={!!p.nestleOption} onChange={e=>void saveCatalog(products.map(x=>x.id===p.id?{...x,nestleOption:e.target.checked}:x))}/> Opción de leche Nestlé</label>}
                       </div>
                     </div>
 
