@@ -67,6 +67,7 @@ interface CatalogResponse {
   revision: string | null;
   token?: string;
   store?: StoreStatus;
+  payment?: {number:string;name:string};
   addonInventory?: {type:string;name:string;available:number|null;isAvailable?:boolean}[];
 }
 interface CartItem {
@@ -281,6 +282,7 @@ const DEFAULT_PRODUCTS: ProductItem[] = [
 
 export default function App() {
   const [products, setProducts] = useState<ProductItem[]>(DEFAULT_PRODUCTS);
+  const [yape,setYape]=useState({number:BOT_WHATSAPP_NUMBER,name:''});
   const [storeStatus,setStoreStatus]=useState<StoreStatus>({open:false,nextOpening:null});
   const [offline,setOffline]=useState(true);
   const [checkoutBusy,setCheckoutBusy]=useState(false);
@@ -323,6 +325,7 @@ export default function App() {
   const [addons,setAddons]=useState<NonNullable<CatalogResponse['addonInventory']>>([]);
   const isAddonAvailable=(type:string,name:string)=>!addons.some(a=>a.type===type&&a.name===name&&(a.isAvailable===false||a.available===0));
   const applyCatalog = (data: CatalogResponse) => {
+    if(data.payment?.number)setYape(data.payment);
     if(data.addonInventory)setAddons(data.addonInventory);
     revision.current = data.revision;
     if (data.catalog) { setProducts(data.catalog.products); setCategories(data.catalog.categories); }
@@ -921,7 +924,7 @@ export default function App() {
                       <label className="block text-[11px] font-bold text-[#765D50] mb-1.5">Pago de productos</label>
                       <div className="flex items-center gap-3 rounded-xl border border-[#4F642F]/50 bg-[#F7F1E7] p-3">
                         <Smartphone size={20} className="text-[#4F642F]"/>
-                        <div className="text-xs text-[#472F2A]"><strong>Yape · 938 955 940</strong><p className="mt-1">Confirma por WhatsApp y envía allí tu comprobante. El repartidor cobra únicamente el envío.</p></div>
+                        <div className="text-xs text-[#472F2A]"><strong>Yape · {yape.number.replace(/^51(?=9\d{8}$)/,'').replace(/^(\d{3})(\d{3})(\d{3})$/,'$1 $2 $3')}</strong>{yape.name&&<p>Titular: {yape.name}</p>}<p className="mt-1">Confirma por WhatsApp y envía allí tu comprobante. El repartidor cobra únicamente el envío.</p></div>
                       </div>
                     </div>
                   </div>
