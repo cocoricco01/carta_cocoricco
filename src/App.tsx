@@ -23,8 +23,6 @@ import {
   Plus,
   Minus,
   Trash2,
-  CreditCard,
-  Banknote,
   Smartphone,
   ChevronRight
 } from 'lucide-react';
@@ -312,8 +310,6 @@ export default function App() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'Yape' | 'Plin' | 'Efectivo Contra Entrega' | 'Tarjeta Contra Entrega'>('Yape');
-  const [cashAmount, setCashAmount] = useState('');
 
   // Admin state
   const [isAdminOpen, setIsAdminOpen] = useState(false);
@@ -517,11 +513,10 @@ export default function App() {
       return;
     }
 
-    if(paymentMethod==='Tarjeta Contra Entrega'){alert('Por el momento selecciona Yape, Plin o efectivo.');return;}
     const changed=cart.some(i=>{const p=products.find(x=>x.id===i.productId);return !p?.inStock||p.price!==i.price});if(changed){setCart(cart.flatMap(i=>{const p=products.find(x=>x.id===i.productId);return p?.inStock?[{...i,price:p.price}]:[]}));alert('La carta cambió. Revisa el carrito actualizado antes de confirmar.');return;}
     setCheckoutBusy(true);
     try{
-      const r=await catalogRequest<{id:string;subtotal:number}>({action:'checkout',items:cart,address:customerAddress,name:customerName,contact:customerPhone,payment:paymentMethod});
+      const r=await catalogRequest<{id:string;subtotal:number}>({action:'checkout',items:cart,address:customerAddress,name:customerName,contact:customerPhone,payment:'Yape'});
       const message='🍓 Hola Corri, quiero continuar con mi pedido '+r.id+'. Productos S/ '+r.subtotal.toFixed(2)+'.';
       if(DEMO){demoCheckout(r.id);alert('Pedido de prueba '+r.id+' enviado al simulador. Abre Simular WhatsApp o el administrador.');}
       else window.location.href='https://wa.me/'+BOT_WHATSAPP_NUMBER+'?text='+encodeURIComponent(message);
@@ -922,49 +917,12 @@ export default function App() {
                       />
                     </div>
 
-                    {/* PAYMENT METHOD (INCLUYE CONTRA ENTREGA) */}
                     <div>
-                      <label className="block text-[11px] font-bold text-[#765D50] mb-1.5">Método de Pago:</label>
-                      <div className="grid grid-cols-2 gap-2">
-                        {[
-                          { id: 'Yape', label: 'Yape (938 955 940)', icon: Smartphone },
-                          { id: 'Plin', label: 'Plin (938 955 940)', icon: Smartphone },
-                          { id: 'Efectivo Contra Entrega', label: 'Efectivo contra entrega', icon: Banknote },
-                          { id: 'Tarjeta Contra Entrega', label: 'Tarjeta / POS', icon: CreditCard }
-                        ].map((m) => {
-                          const isSel = paymentMethod === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setPaymentMethod(m.id as any)}
-                              className={`p-2.5 rounded-xl text-[11px] font-bold text-left transition-all flex items-center gap-1.5 ${
-                                isSel
-                                  ? 'bg-[#4F642F] text-white shadow-sm border border-white/20'
-                                  : 'bg-[#F7F1E7] text-[#6F5549] border border-[#E4D9CB] hover:border-[#4F642F]/40'
-                              }`}
-                            >
-                              <m.icon size={14} className={isSel ? 'text-white' : 'text-[#4F642F]'} />
-                              <span className="leading-tight">{m.label}</span>
-                            </button>
-                          );
-                        })}
+                      <label className="block text-[11px] font-bold text-[#765D50] mb-1.5">Pago de productos</label>
+                      <div className="flex items-center gap-3 rounded-xl border border-[#4F642F]/50 bg-[#F7F1E7] p-3">
+                        <Smartphone size={20} className="text-[#4F642F]"/>
+                        <div className="text-xs text-[#472F2A]"><strong>Yape · 938 955 940</strong><p className="mt-1">Confirma por WhatsApp y envía allí tu comprobante. El repartidor cobra únicamente el envío.</p></div>
                       </div>
-
-                      {paymentMethod === 'Efectivo Contra Entrega' && (
-                        <div className="mt-2.5 bg-[#F7F1E7] p-2.5 rounded-xl border border-[#E4D9CB]">
-                          <label className="block text-[11px] font-bold text-[#4F642F] mb-1">
-                            ¿Con cuánto vas a pagar? (Para que el motorizado lleve tu vuelto exacto):
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="Ej. S/ 20 o S/ 50"
-                            value={cashAmount}
-                            onChange={(e) => setCashAmount(e.target.value)}
-                            className="w-full text-xs p-2 rounded-lg border border-[#E4D9CB] bg-[#FFFCF6] text-[#472F2A] focus:outline-none focus:border-[#4F642F]"
-                          />
-                        </div>
-                      )}
                     </div>
                   </div>
                 )}
