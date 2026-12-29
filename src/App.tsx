@@ -8,7 +8,8 @@ import { DEFAULT_CATEGORIES, catalogRequest, prepareImage } from './catalog';
 import type { Category } from './catalog';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Phone,
+  Search,
+  ShoppingBag,
   Sliders,
   RefreshCw,
   X,
@@ -22,9 +23,6 @@ import {
   Plus,
   Minus,
   Trash2,
-  Sparkles,
-  ShoppingBag,
-  Info,
   CreditCard,
   Banknote,
   Smartphone,
@@ -297,7 +295,8 @@ export default function App() {
   const saving = useRef(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [activeCategory, setActiveCategory] = useState<string>('todos');
-  const [appMode, setAppMode] = useState<'catalogo' | 'delivery'>('catalogo');
+  const [appMode, setAppMode] = useState<'catalogo' | 'delivery'>(() => new URLSearchParams(window.location.search).get('mode') === 'delivery' ? 'delivery' : 'catalogo');
+  const [search, setSearch] = useState('');
   
   // Cart & Delivery state
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -334,7 +333,6 @@ export default function App() {
     if (data.store) {setStoreStatus(data.store);setOffline(false);}
   };
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('mode') === 'delivery') setAppMode('delivery');
     let active=true;
     const refresh=()=>void catalogRequest<CatalogResponse>().then(data=>{if(active&&!saving.current) applyCatalog(data)}).catch(()=>{if(active){setOffline(true);setStoreStatus({open:false,nextOpening:null})}});
     refresh();const tick=setInterval(refresh,10000);
@@ -343,7 +341,7 @@ export default function App() {
     if(DEMO) window.addEventListener('coco-demo-change',changed);
     return()=>{active=false;clearInterval(tick);window.removeEventListener('focus',refresh);window.removeEventListener('coco-demo-change',changed)};
   },[]);
-  useEffect(()=>{if(!storeStatus.open){setIsCartOpen(false);setCustomizingProduct(null);setSelectedProductView(null)}},[storeStatus.open]);
+  useEffect(()=>{if(!storeStatus.open){setIsCartOpen(false);setCustomizingProduct(null);if(appMode==='delivery')setSelectedProductView(null)}},[storeStatus.open,appMode]);
   const saveCatalog = async (updated: ProductItem[], nextCategories = categories) => {
     if (saving.current || !adminToken.current) return false;
     saving.current = true;
@@ -532,272 +530,90 @@ export default function App() {
     finally{setCheckoutBusy(false);void catalogRequest<CatalogResponse>().then(applyCatalog).catch(()=>{})}
   };
 
-  const filteredProducts = products.filter(p => !p.archived && (activeCategory === 'todos' || p.category === activeCategory));
+  const isCarta = appMode === 'catalogo';
+  const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const cleanLabel = (value: string) => value.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').trim();
+  const shortCategories: Record<string, string> = { fresas: 'Fresas', coco_bowl: 'Helados', paletas: 'Paletas' };
+  const query = normalizeSearch(search.trim());
+  const filteredProducts = products.filter(p => {
+    if (p.archived || (activeCategory !== 'todos' && p.category !== activeCategory)) return false;
+    const category = categories.find(c => c.id === p.category)?.label || '';
+    return !query || query.split(/\s+/).every(word => normalizeSearch([p.name,p.description,p.sizeDetail,category].join(' ')).includes(word));
+  });
+  // In delivery show available products first; unavailable ones remain visible but cannot be ordered.
+  const visibleProducts = isCarta ? filteredProducts : [...filteredProducts].sort((a,b)=>Number(b.inStock)-Number(a.inStock));
+  const cartCount = cart.reduce((sum,item)=>sum+item.quantity,0);
+  const selectMode = (mode: 'catalogo' | 'delivery') => {
+    setAppMode(mode);setSelectedProductView(null);setIsCartOpen(false);setCustomizingProduct(null);
+  };
+  const selectedProductAvailable = Boolean(selectedProductView && products.find(p=>p.id===selectedProductView.id)?.inStock);
 
   return (
-    <div className="min-h-screen bg-[#120A07] text-[#FFF5EB] font-sans selection:bg-[#E84A5F] selection:text-white pb-28">
-      <div inert={!storeStatus.open ? true : undefined}>
-      {/* TOP NOTIFICATION BAR */}
-      <div className="bg-[#0A0503] text-[#E0D0C5] px-4 py-2 text-xs md:text-sm font-medium flex items-center justify-between border-b border-[#2A1710]">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span className="text-[#D6C7BC]">🍓 Fresas con Crema, Helados en Coco & Paletas • Jaén</span>
-        </div>
-        <div className="flex items-center gap-4">
-          <a
-            href={`https://wa.me/${BOT_WHATSAPP_NUMBER}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 text-amber-400 hover:text-amber-300 font-bold transition-colors"
-          >
-            <Phone size={14} />
-            <span className="hidden sm:inline">WhatsApp:</span> {BOT_WHATSAPP_DISPLAY}
-          </a>
-          <button
-            onClick={handleOpenAdmin}
-            className="text-xs bg-[#24130C] hover:bg-[#341B12] px-2.5 py-1 rounded-lg text-amber-200/80 border border-[#3D2015] flex items-center gap-1 transition-colors"
-          >
-            <Sliders size={12} />
-            <span className="hidden md:inline">Admin</span>
-          </button>
-        </div>
-      </div>
-
-      {/* HEADER WITH NATIVE DARK MINIMALIST TOGGLE */}
-      <header className="sticky top-0 z-40 bg-[#160D09]/95 backdrop-blur-md border-b border-[#2E1811] px-4 py-3 shadow-md">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-full overflow-hidden border-2 border-[#E84A5F]/80 shadow-md bg-[#24130C] p-0.5">
-              <img src="./assets/logo.png" alt="Coco Ricco Logo" className="w-full h-full object-contain" />
-            </div>
-            <div>
-              <h1 className="text-xl md:text-2xl font-black tracking-tight text-[#FFF5EB] flex items-center gap-1.5">
-                COCO RICCO <span className="text-[#E84A5F]">🍓</span>
-              </h1>
-              <p className="text-[11px] text-[#A69085] font-medium">Fresas con Crema & Heladería Artesanal</p>
-            </div>
-          </div>
-
-          {/* MODE TOGGLE: CARTA vs DELIVERY */}
-          <div className="flex items-center bg-[#22130D] p-1 rounded-2xl border border-[#3A1F16]">
-            <button
-              onClick={() => setAppMode('catalogo')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                appMode === 'catalogo'
-                  ? 'bg-[#3D2015] text-amber-200 shadow-sm border border-amber-500/20'
-                  : 'text-[#968075] hover:text-[#FFF5EB]'
-              }`}
-            >
-              📋 Carta
+    <div className="coco-app">
+      <div inert={!isCarta && !storeStatus.open ? true : undefined}>
+        <header className="coco-header">
+          <div className="coco-header-inner">
+            <button onClick={handleOpenAdmin} aria-label="Administración" className="coco-icon-button"><Sliders size={21} strokeWidth={1.7}/></button>
+            <button className="coco-brand" onClick={()=>selectMode('catalogo')} aria-label="Coco Ricco — inicio">
+              <img src="/assets/logo.png" alt="Coco Ricco"/>
             </button>
-            <button
-              onClick={() => setAppMode('delivery')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                appMode === 'delivery'
-                  ? 'bg-[#E84A5F] text-white shadow-md'
-                  : 'text-[#968075] hover:text-[#E84A5F]'
-              }`}
-            >
-              🛵 Delivery
-              {cart.length > 0 && (
-                <span className="bg-white text-[#E84A5F] px-1.5 py-0.2 rounded-full text-[10px] font-black">
-                  {cart.length}
-                </span>
-              )}
-            </button>
+            {!isCarta ? <button onClick={()=>setIsCartOpen(true)} aria-label={`Ver pedido (${cartCount})`} className="coco-icon-button coco-bag"><ShoppingBag size={23} strokeWidth={1.7}/>{cartCount>0&&<span>{cartCount}</span>}</button> : <span aria-hidden="true" className="coco-header-spacer"/>}
           </div>
-        </div>
-      </header>
-
-      {/* HERO BANNER */}
-      <section className="max-w-6xl mx-auto px-4 pt-5 pb-3">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#20100A] via-[#331910] to-[#20100A] border border-[#3E2016] text-[#FFF5EB] p-6 md:p-8 shadow-2xl">
-          <div className="relative z-10 max-w-xl">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E84A5F]/20 text-[#FF758F] border border-[#E84A5F]/40 text-xs font-bold tracking-wide uppercase mb-3">
-              <Sparkles size={13} className="text-[#FF758F]" /> {appMode === 'delivery' ? 'Delivery Express Jaén' : 'Recetas 100% Artesanales'}
-            </span>
-            <h2 className="text-2xl md:text-3xl font-black leading-tight mb-2 text-[#FFF5EB]">
-              {appMode === 'delivery' ? (
-                <>Arma tu pedido y recíbelo en tu puerta 🛵🍓</>
-              ) : (
-                <>Fresas seleccionadas con crema y helados reales 🍨✨</>
-              )}
-            </h2>
-            <p className="text-[#C4B2A7] text-xs md:text-sm mb-4">
-              {appMode === 'delivery'
-                ? 'Elige tus vasos, selecciona tus toppings favoritos, coloca tu dirección y te lo despachamos en 20-30 min.'
-                : '17 toppings oficiales, cáscaras reales de coco y paletas rellenas con leche Nestlé.'}
-            </p>
-            {appMode === 'catalogo' ? (
-              <button
-                onClick={() => setAppMode('delivery')}
-                className="bg-[#E84A5F] hover:bg-[#D43B50] text-white font-bold px-5 py-2.5 rounded-2xl text-xs md:text-sm flex items-center gap-2 shadow-lg transition-all"
-              >
-                <ShoppingBag size={16} /> Hacer Pedido para Delivery
-              </button>
-            ) : (
-              <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold bg-white/5 border border-white/10 px-3.5 py-1.5 rounded-xl backdrop-blur-sm w-fit">
-                <MapPin size={14} className="text-[#E84A5F]" /> Envíos a todo Jaén • Pagos con Yape/Plin o Contra Entrega
-              </div>
-            )}
+          <nav className="coco-mode-nav" aria-label="Modo de consulta">
+            <button onClick={()=>selectMode('catalogo')} aria-pressed={isCarta}>Carta del local</button>
+            <button onClick={()=>selectMode('delivery')} aria-pressed={!isCarta}>Delivery</button>
+          </nav>
+        </header>
+        <main className="coco-main">
+          <div className="coco-title-row">
+            <h1>{isCarta?'Nuestra carta':'Delivery'}</h1>
+            {!isCarta && storeStatus.open && <span className="coco-open-status"><span aria-hidden="true"/>Abierto</span>}
           </div>
-        </div>
-      </section>
-
-      {/* CATEGORY FILTER */}
-      <section className="max-w-6xl mx-auto px-4 py-2 sticky top-[62px] z-30 bg-[#120A07]/90 backdrop-blur-md">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-          {[
-            { id: 'todos', label: '⭐ Todos los Productos' },
-            ...categories
-          ].map((cat) => (
-            <button
-              key={cat.id}
-              onClick={() => setActiveCategory(cat.id)}
-              className={`px-4 py-2 rounded-2xl text-xs md:text-sm font-bold whitespace-nowrap transition-all ${
-                activeCategory === cat.id
-                  ? 'bg-[#E84A5F] text-white shadow-md'
-                  : 'bg-[#22130D] text-[#A69085] hover:bg-[#2C1911] border border-[#351C14]'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* PRODUCTS GRID */}
-      <main className="max-w-6xl mx-auto px-4 py-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredProducts.map((product) => (
-            <motion.div
-              layout
-              key={product.id}
-              className={`group bg-[#1D100A] rounded-3xl overflow-hidden border border-[#331C13] shadow-lg hover:border-[#E84A5F]/40 transition-all flex flex-col justify-between ${
-                !product.inStock ? 'opacity-50 grayscale-[50%]' : ''
-              }`}
-            >
-              {/* Image & Badge */}
-              <div
-                className="relative h-72 sm:h-80 bg-[#160D09] flex items-center justify-center p-2.5 overflow-hidden cursor-pointer"
-                onClick={() => setSelectedProductView(product)}
-              >
-                <img
-                  src={product.image}
-                  alt={product.name}
-                  className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500 rounded-2xl drop-shadow-md"
-                />
-                {product.badge && (
-                  <span className="absolute top-3 left-3 bg-[#E84A5F] text-white text-xs font-black px-3 py-1 rounded-full shadow-md">
-                    {product.badge}
-                  </span>
-                )}
-                {!product.inStock && (
-                  <div className="absolute inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center rounded-2xl">
-                    <span className="bg-red-600 text-white font-black text-xs px-4 py-2 rounded-full uppercase tracking-wider shadow-lg">
-                      Agotado Temporalmente
-                    </span>
+          {isCarta && offline && <p role="status" className="coco-offline">No pudimos actualizar la carta. Los precios que se muestran son de referencia.</p>}
+          <div className="coco-search">
+            <Search size={19} strokeWidth={1.8} aria-hidden="true"/>
+            <input type="search" placeholder="Buscar productos" aria-label="Buscar productos" value={search} onChange={e=>setSearch(e.target.value)}/>
+            {search && <button onClick={()=>setSearch('')} aria-label="Limpiar búsqueda"><X size={17}/></button>}
+          </div>
+          <nav className="coco-categories" aria-label="Categorías de productos">
+            {[{id:'todos',label:'Todos'},...categories].map(cat=><button key={cat.id} onClick={()=>setActiveCategory(cat.id)} aria-pressed={activeCategory===cat.id}>{shortCategories[cat.id]||cleanLabel(cat.label)||cat.label}</button>)}
+          </nav>
+          {visibleProducts.length===0 ? <div className="coco-empty"><h2>No encontramos productos</h2><p>Prueba otra búsqueda o categoría.</p><button className="coco-primary" onClick={()=>{setSearch('');setActiveCategory('todos')}}>Ver todos</button></div>:
+          <div className="coco-products">
+            {visibleProducts.map(product=>{
+              const soldOut=!isCarta&&!product.inStock;
+              return <article key={product.id} className={`coco-product${soldOut?' coco-sold-out':''}`}>
+                <button className="coco-product-photo" onClick={()=>setSelectedProductView(product)} aria-label={`Ver detalles de ${product.name}`}>
+                  <img src={product.image} alt={product.name} loading="lazy" decoding="async"/>
+                  {soldOut&&<span className="coco-sold-label">Agotado</span>}
+                </button>
+                <div className="coco-product-info">
+                  <button className="coco-product-title" onClick={()=>setSelectedProductView(product)}>{cleanLabel(product.name)}</button>
+                  {product.sizeDetail&&<p className="coco-product-size">{cleanLabel(product.sizeDetail)}</p>}
+                  <div className="coco-product-bottom">
+                    <span className="coco-price">S/ {product.price.toFixed(2)}</span>
+                    {!isCarta&&<button disabled={soldOut||!storeStatus.open} className="coco-add" onClick={()=>openCustomizer(product)} aria-label={`Añadir ${product.name}`}>Añadir</button>}
                   </div>
-                )}
-              </div>
-
-              {/* Info */}
-              <div className="p-5 flex-1 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-baseline justify-between mb-1.5">
-                    <h3 className="font-extrabold text-base md:text-lg text-[#FFF5EB] leading-tight">{product.name}</h3>
-                    <span className="text-xl font-black text-[#E84A5F] whitespace-nowrap ml-2">
-                      S/. {product.price.toFixed(2)}
-                    </span>
-                  </div>
-                  {product.sizeDetail && <span className="inline-block text-[11px] font-semibold text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2.5 py-0.5 rounded-lg mb-2">
-                    {product.sizeDetail}
-                  </span>}
-                  <p className="text-xs text-[#BAA79C] leading-relaxed mb-4">{product.description}</p>
                 </div>
-
-                {/* Toppings / Actions */}
-                <div className="pt-3 border-t border-[#2D1810]">
-                  {product.category === 'fresas' && Boolean(product.maxToppings || product.maxSyrups) && (
-                    <div className="mb-3">
-                      <p className="text-[11px] font-bold text-amber-400/90 uppercase tracking-wider mb-0.5 flex items-center gap-1">
-                        <Sparkles size={12} className="text-amber-400" />
-                        Toppings & Jarabes incluidos:
-                      </p>
-                      <p className="text-xs text-[#D6C7BC] font-medium">
-                        {product.maxToppings} toppings + {product.maxSyrups} jarabes a elección
-                      </p>
-                    </div>
-                  )}
-
-                  {appMode === 'delivery' ? (
-                    <button
-                      disabled={!product.inStock || !storeStatus.open}
-                      onClick={() => openCustomizer(product)}
-                      className={`w-full py-2.5 px-4 rounded-2xl font-bold text-xs md:text-sm flex items-center justify-center gap-2 shadow-sm transition-all ${
-                        product.inStock
-                          ? 'bg-[#E84A5F] hover:bg-[#D43B50] text-white shadow-md active:scale-98'
-                          : 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                      }`}
-                    >
-                      <ShoppingCart size={16} /> Personalizar & Agregar
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => setSelectedProductView(product)}
-                      className="w-full py-2.5 px-4 rounded-2xl font-bold text-xs text-[#FFF5EB] bg-[#2A160F] hover:bg-[#381D14] border border-[#3E2117] transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <Info size={15} className="text-amber-400" /> Ver Detalles & Fotos
-                    </button>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </main>
-
-      {/* FLOATING CART BAR FOR MOBILE & DESKTOP (DELIVERY MODE) */}
-      {appMode === 'delivery' && cart.length > 0 && (
-        <motion.div
-          initial={{ y: 50, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="fixed bottom-4 left-0 right-0 z-40 max-w-lg mx-auto px-4"
-        >
-          <button
-            onClick={() => setIsCartOpen(true)}
-            className="w-full bg-[#E84A5F] hover:bg-[#D43B50] text-white p-3.5 rounded-2xl shadow-2xl flex items-center justify-between border border-white/20 transition-transform active:scale-95"
-          >
-            <div className="flex items-center gap-3">
-              <div className="bg-white/20 p-2 rounded-xl">
-                <ShoppingCart size={20} />
-              </div>
-              <div className="text-left">
-                <p className="text-[11px] font-medium text-white/80">
-                  {cart.reduce((a, b) => a + b.quantity, 0)} ítem(s) en tu carrito
-                </p>
-                <p className="text-sm font-black">Continuar con mi Pedido</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-base font-black bg-white text-[#E84A5F] px-3 py-1 rounded-xl shadow">
-                S/. {cartTotal.toFixed(2)}
-              </span>
-              <ChevronRight size={18} />
-            </div>
+              </article>
+            })}
+          </div>}
+        </main>
+        {!isCarta&&cartCount>0&&<div className="coco-order-bar">
+          <button onClick={()=>setIsCartOpen(true)} aria-label="Ver pedido">
+            <ShoppingBag size={23} strokeWidth={1.7}/><span className="coco-order-label">Ver pedido ({cartCount})</span><strong>S/ {cartTotal.toFixed(2)}</strong><ChevronRight size={18}/>
           </button>
-        </motion.div>
-      )}
+        </div>}
 
       {/* CUSTOMIZE MODAL (DARK MINIMAL) */}
       <AnimatePresence>
         {customizingProduct && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#39281F]/45 backdrop-blur-[2px] p-0 sm:p-4">
             <motion.div
               initial={{ y: 100, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 100, opacity: 0 }}
-              className="bg-[#1C100B] text-[#FFF5EB] border border-[#381F17] rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl flex flex-col justify-between"
+              role="dialog" aria-modal="true" className="coco-customer-dialog bg-[#FFFCF6] text-[#472F2A] border border-[#E4D9CB] rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl flex flex-col justify-between"
             >
               <div>
                 <div className="flex items-start justify-between mb-4">
@@ -805,17 +621,18 @@ export default function App() {
                     <img
                       src={customizingProduct.image}
                       alt={customizingProduct.name}
-                      className="w-16 h-16 rounded-2xl object-cover border border-[#381F17]"
+                      className="w-16 h-16 rounded-2xl object-cover border border-[#E4D9CB]"
                     />
                     <div>
-                      <h3 className="font-extrabold text-base md:text-lg text-[#FFF5EB]">{customizingProduct.name}</h3>
-                      <p className="text-xs text-[#A69085]">{customizingProduct.sizeDetail}</p>
-                      <p className="text-sm font-black text-[#E84A5F]">S/. {customizingProduct.price.toFixed(2)}</p>
+                      <h3 className="font-extrabold text-base md:text-lg text-[#472F2A]">{customizingProduct.name}</h3>
+                      <p className="text-xs text-[#765D50]">{customizingProduct.sizeDetail}</p>
+                      <p className="text-sm font-black text-[#4F642F]">S/ {customizingProduct.price.toFixed(2)}</p>
                     </div>
                   </div>
                   <button
                     onClick={() => setCustomizingProduct(null)}
-                    className="p-1 rounded-full bg-[#2A160F] text-[#C4B2A7] hover:bg-[#381D14]"
+                    aria-label="Cerrar personalización"
+                    className="p-1 rounded-full bg-[#F1E8DC] text-[#6F5549] hover:bg-[#E8DCCC]"
                   >
                     <X size={18} />
                   </button>
@@ -823,12 +640,12 @@ export default function App() {
 
                 {/* TOPPINGS SELECTION */}
                 {customizingProduct.maxToppings && customizingProduct.maxToppings > 0 && (
-                  <div className="mb-5 bg-[#24130C] p-4 rounded-2xl border border-[#351C13]">
+                  <div className="mb-5 bg-[#F7F1E7] p-4 rounded-2xl border border-[#E4D9CB]">
                     <div className="flex justify-between items-center mb-2.5">
-                      <label className="text-xs font-black text-[#FFF5EB] uppercase tracking-wider">
+                      <label className="text-xs font-black text-[#472F2A] uppercase tracking-wider">
                         Elige tus Toppings ({tempToppings.length}/{customizingProduct.maxToppings})
                       </label>
-                      <span className="text-[11px] text-amber-400 font-bold">
+                      <span className="text-[11px] text-[#4F642F] font-bold">
                         Máx. {customizingProduct.maxToppings}
                       </span>
                     </div>
@@ -842,8 +659,8 @@ export default function App() {
                             onClick={() => toggleTopping(top, customizingProduct.maxToppings || 2)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                               isSelected
-                                ? 'bg-[#E84A5F] text-white shadow-sm'
-                                : 'bg-[#190C07] text-[#C4B2A7] border border-[#331B12] hover:border-[#E84A5F]/50'
+                                ? 'bg-[#4F642F] text-white shadow-sm'
+                                : 'bg-[#FFFCF6] text-[#6F5549] border border-[#E4D9CB] hover:border-[#4F642F]/50'
                             }`}
                           >
                             {isSelected ? '✓ ' : '+ '}
@@ -857,12 +674,12 @@ export default function App() {
 
                 {/* SYRUPS SELECTION */}
                 {customizingProduct.maxSyrups && customizingProduct.maxSyrups > 0 && (
-                  <div className="mb-5 bg-[#24130C] p-4 rounded-2xl border border-[#351C13]">
+                  <div className="mb-5 bg-[#F7F1E7] p-4 rounded-2xl border border-[#E4D9CB]">
                     <div className="flex justify-between items-center mb-2.5">
-                      <label className="text-xs font-black text-[#FFF5EB] uppercase tracking-wider">
+                      <label className="text-xs font-black text-[#472F2A] uppercase tracking-wider">
                         Elige tus Jarabes ({tempSyrups.length}/{customizingProduct.maxSyrups})
                       </label>
-                      <span className="text-[11px] text-amber-400 font-bold">Máx. {customizingProduct.maxSyrups}</span>
+                      <span className="text-[11px] text-[#4F642F] font-bold">Máx. {customizingProduct.maxSyrups}</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {(customizingProduct.syrups || []).map((syr) => {
@@ -874,8 +691,8 @@ export default function App() {
                             onClick={() => toggleSyrup(syr, customizingProduct.maxSyrups || 2)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                               isSelected
-                                ? 'bg-[#E84A5F] text-white shadow-sm'
-                                : 'bg-[#190C07] text-[#C4B2A7] border border-[#331B12] hover:border-[#E84A5F]/50'
+                                ? 'bg-[#4F642F] text-white shadow-sm'
+                                : 'bg-[#FFFCF6] text-[#6F5549] border border-[#E4D9CB] hover:border-[#4F642F]/50'
                             }`}
                           >
                             {isSelected ? '✓ ' : '+ '}
@@ -889,8 +706,8 @@ export default function App() {
 
                 {/* PALETAS NESTLE OPTION */}
                 {customizingProduct.nestleOption && (
-                  <div className="mb-4 bg-[#24130C] p-4 rounded-2xl border border-[#351C13]">
-                    <label className="block text-xs font-black text-[#FFF5EB] uppercase tracking-wider mb-2">
+                  <div className="mb-4 bg-[#F7F1E7] p-4 rounded-2xl border border-[#E4D9CB]">
+                    <label className="block text-xs font-black text-[#472F2A] uppercase tracking-wider mb-2">
                       Tipo de Relleno
                     </label>
                     <div className="grid grid-cols-2 gap-2">
@@ -898,8 +715,8 @@ export default function App() {
                         onClick={() => setTempNestle('con')}
                         className={`p-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                           tempNestle === 'con'
-                            ? 'bg-[#E84A5F] text-white shadow-sm'
-                            : 'bg-[#190C07] text-[#C4B2A7] border border-[#331B12]'
+                            ? 'bg-[#4F642F] text-white shadow-sm'
+                            : 'bg-[#FFFCF6] text-[#6F5549] border border-[#E4D9CB]'
                         }`}
                       >
                         <Milk size={14} /> Con Leche Nestlé
@@ -908,8 +725,8 @@ export default function App() {
                         onClick={() => setTempNestle('sin')}
                         className={`p-2.5 rounded-xl text-xs font-bold transition-all ${
                           tempNestle === 'sin'
-                            ? 'bg-[#E84A5F] text-white shadow-sm'
-                            : 'bg-[#190C07] text-[#C4B2A7] border border-[#331B12]'
+                            ? 'bg-[#4F642F] text-white shadow-sm'
+                            : 'bg-[#FFFCF6] text-[#6F5549] border border-[#E4D9CB]'
                         }`}
                       >
                         Pura Fruta (Sin Leche)
@@ -920,7 +737,7 @@ export default function App() {
 
                 {/* NOTES */}
                 <div className="mb-4">
-                  <label className="block text-xs font-bold text-[#A69085] mb-1">
+                  <label className="block text-xs font-bold text-[#765D50] mb-1">
                     Instrucciones Especiales (Opcional):
                   </label>
                   <input
@@ -928,21 +745,21 @@ export default function App() {
                     placeholder="Ej. Poco dulce, chantilly aparte, etc."
                     value={tempNotes}
                     onChange={(e) => setTempNotes(e.target.value)}
-                    className="w-full text-xs p-3 rounded-xl border border-[#351C13] bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]"
+                    className="w-full text-xs p-3 rounded-xl border border-[#E4D9CB] bg-[#F7F1E7] text-[#472F2A] focus:outline-none focus:border-[#4F642F]"
                   />
                 </div>
               </div>
 
               {/* QUANTITY & ADD BUTTON */}
-              <div className="pt-4 border-t border-[#2E1811] flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2 bg-[#24130C] px-3 py-1.5 rounded-2xl border border-[#351C13]">
+              <div className="pt-4 border-t border-[#E4D9CB] flex items-center justify-between gap-4">
+                <div className="flex items-center gap-2 bg-[#F7F1E7] px-3 py-1.5 rounded-2xl border border-[#E4D9CB]">
                   <button
                     onClick={() => setTempQty(Math.max(1, tempQty - 1))}
-                    className="p-1 text-[#C4B2A7] hover:text-white"
+                    className="p-1 text-[#6F5549] hover:text-[#472F2A]"
                   >
                     <Minus size={16} />
                   </button>
-                  <span className="font-black text-sm w-6 text-center text-[#FFF5EB]">{tempQty}</span>
+                  <span className="font-black text-sm w-6 text-center text-[#472F2A]">{tempQty}</span>
                   <button
                     onClick={() => {
                       const current=products.find(p=>p.id===customizingProduct.id);
@@ -950,7 +767,7 @@ export default function App() {
                       if(!current?.inStock||tempQty>=100||(current.inventoryMode!=='availability'&&already+tempQty+1>(current.availableStock??0))){alert('No hay más unidades disponibles.');return;}
                       setTempQty(tempQty+1);
                     }}
-                    className="p-1 text-[#C4B2A7] hover:text-white"
+                    className="p-1 text-[#6F5549] hover:text-[#472F2A]"
                   >
                     <Plus size={16} />
                   </button>
@@ -958,9 +775,10 @@ export default function App() {
 
                 <button
                   onClick={addToCart}
-                  className="flex-1 bg-[#E84A5F] hover:bg-[#D43B50] text-white font-bold py-3 px-4 rounded-2xl text-xs md:text-sm shadow-lg flex items-center justify-center gap-2"
+                  disabled={!storeStatus.open||!products.find(p=>p.id===customizingProduct.id)?.inStock}
+                  className="flex-1 bg-[#4F642F] hover:bg-[#405124] text-white font-bold py-3 px-4 rounded-2xl text-xs md:text-sm shadow-lg flex items-center justify-center gap-2"
                 >
-                  <ShoppingCart size={16} /> Agregar (S/. {(customizingProduct.price * tempQty).toFixed(2)})
+                  <ShoppingCart size={16} /> Agregar (S/ {(customizingProduct.price * tempQty).toFixed(2)})
                 </button>
               </div>
             </motion.div>
@@ -971,21 +789,22 @@ export default function App() {
       {/* CART & DELIVERY CHECKOUT MODAL (DRAWER OPTIMIZADO) */}
       <AnimatePresence>
         {isCartOpen && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#39281F]/45 backdrop-blur-[2px] p-0 sm:p-4">
             <motion.div
               initial={{ y: 100, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 100, opacity: 0 }}
-              className="bg-[#1C100B] text-[#FFF5EB] border border-[#381F17] rounded-t-3xl sm:rounded-3xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl flex flex-col justify-between"
+              role="dialog" aria-modal="true" className="coco-customer-dialog bg-[#FFFCF6] text-[#472F2A] border border-[#E4D9CB] rounded-t-3xl sm:rounded-3xl max-w-xl w-full max-h-[92dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl flex flex-col justify-between"
             >
               <div>
-                <div className="flex items-center justify-between pb-3.5 border-b border-[#2E1811] mb-4">
-                  <h3 className="text-lg md:text-xl font-black text-[#FFF5EB] flex items-center gap-2">
-                    <ShoppingCart className="text-[#E84A5F]" /> Tu Pedido de Delivery
+                <div className="flex items-center justify-between pb-3.5 border-b border-[#E4D9CB] mb-4">
+                  <h3 className="text-lg md:text-xl font-black text-[#472F2A] flex items-center gap-2">
+                    <ShoppingCart className="text-[#4F642F]" /> Tu Pedido de Delivery
                   </h3>
                   <button
                     onClick={() => setIsCartOpen(false)}
-                    className="p-1.5 rounded-full bg-[#2A160F] text-[#C4B2A7] hover:bg-[#381D14]"
+                    aria-label="Cerrar pedido"
+                    className="p-1.5 rounded-full bg-[#F1E8DC] text-[#6F5549] hover:bg-[#E8DCCC]"
                   >
                     <X size={18} />
                   </button>
@@ -994,10 +813,10 @@ export default function App() {
                 {/* CART ITEMS LIST */}
                 {cart.length === 0 ? (
                   <div className="text-center py-10">
-                    <p className="text-sm text-[#A69085] font-medium mb-3">Tu carrito está vacío.</p>
+                    <p className="text-sm text-[#765D50] font-medium mb-3">Tu carrito está vacío.</p>
                     <button
                       onClick={() => setIsCartOpen(false)}
-                      className="bg-[#E84A5F] text-white text-xs font-bold px-5 py-2.5 rounded-xl"
+                      className="bg-[#4F642F] text-white text-xs font-bold px-5 py-2.5 rounded-xl"
                     >
                       Explorar la Carta
                     </button>
@@ -1007,42 +826,42 @@ export default function App() {
                     {cart.map((item) => (
                       <div
                         key={item.id}
-                        className="bg-[#24130C] p-3 rounded-2xl border border-[#351C13] flex items-center justify-between gap-3"
+                        className="bg-[#F7F1E7] p-3 rounded-2xl border border-[#E4D9CB] flex items-center justify-between gap-3"
                       >
                         <div className="flex-1">
-                          <h4 className="text-xs font-black text-[#FFF5EB]">{item.name}</h4>
-                          <p className="text-[11px] text-[#A69085]">{item.sizeDetail}</p>
+                          <h4 className="text-xs font-black text-[#472F2A]">{item.name}</h4>
+                          <p className="text-[11px] text-[#765D50]">{item.sizeDetail}</p>
                           {item.selectedToppings.length > 0 && (
-                            <p className="text-[10px] text-[#FF758F] font-bold">
+                            <p className="text-[10px] text-[#906054] font-bold">
                               Toppings: {item.selectedToppings.join(', ')}
                             </p>
                           )}
                           {item.selectedSyrups.length > 0 && (
-                            <p className="text-[10px] text-amber-300/90 font-semibold">
+                            <p className="text-[10px] text-[#4F642F]/90 font-semibold">
                               Jarabes: {item.selectedSyrups.join(', ')}
                             </p>
                           )}
                           {item.nestleChoice && (
-                            <p className="text-[10px] text-stone-300 font-semibold">
+                            <p className="text-[10px] text-[#6F5549] font-semibold">
                               {item.nestleChoice === 'con' ? '✓ Con Leche Nestlé' : '✓ Sin Leche'}
                             </p>
                           )}
-                          <p className="text-xs font-black text-[#E84A5F] mt-1">
-                            S/. {(item.price * item.quantity).toFixed(2)}
+                          <p className="text-xs font-black text-[#4F642F] mt-1">
+                            S/ {(item.price * item.quantity).toFixed(2)}
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-1.5 bg-[#170C07] px-2 py-1 rounded-xl border border-[#331B12]">
+                        <div className="flex items-center gap-1.5 bg-[#FFFCF6] px-2 py-1 rounded-xl border border-[#E4D9CB]">
                           <button
                             onClick={() => updateCartQty(item.id, -1)}
-                            className="text-[#C4B2A7] hover:text-white p-0.5"
+                            className="text-[#6F5549] hover:text-[#472F2A] p-0.5"
                           >
                             <Minus size={13} />
                           </button>
-                          <span className="text-xs font-black w-4 text-center text-[#FFF5EB]">{item.quantity}</span>
+                          <span className="text-xs font-black w-4 text-center text-[#472F2A]">{item.quantity}</span>
                           <button
                             onClick={() => updateCartQty(item.id, 1)}
-                            className="text-[#C4B2A7] hover:text-white p-0.5"
+                            className="text-[#6F5549] hover:text-[#472F2A] p-0.5"
                           >
                             <Plus size={13} />
                           </button>
@@ -1050,7 +869,7 @@ export default function App() {
 
                         <button
                           onClick={() => removeFromCart(item.id)}
-                          className="text-red-400 hover:text-red-300 p-1"
+                          className="text-[#A23C46] hover:text-[#742C35] p-1"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -1061,36 +880,36 @@ export default function App() {
 
                 {/* DELIVERY ADDRESS FORM */}
                 {cart.length > 0 && (
-                  <div className="space-y-3 pt-2 border-t border-[#2E1811]">
-                    <h4 className="text-xs font-black text-[#FFF5EB] uppercase tracking-wider flex items-center gap-1.5">
-                      <MapPin size={15} className="text-[#E84A5F]" /> Datos de Entrega en Jaén
+                  <div className="space-y-3 pt-2 border-t border-[#E4D9CB]">
+                    <h4 className="text-xs font-black text-[#472F2A] uppercase tracking-wider flex items-center gap-1.5">
+                      <MapPin size={15} className="text-[#4F642F]" /> Datos de Entrega en Jaén
                     </h4>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block text-[11px] font-bold text-[#A69085] mb-1">Tu Nombre:</label>
+                        <label className="block text-[11px] font-bold text-[#765D50] mb-1">Tu Nombre:</label>
                         <input
                           type="text"
                           placeholder="Ej. Juan Pérez"
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
-                          className="w-full text-xs p-2.5 rounded-xl border border-[#351C13] bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]"
+                          className="w-full text-xs p-2.5 rounded-xl border border-[#E4D9CB] bg-[#F7F1E7] text-[#472F2A] focus:outline-none focus:border-[#4F642F]"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-[#A69085] mb-1">Tu Teléfono:</label>
+                        <label className="block text-[11px] font-bold text-[#765D50] mb-1">Tu Teléfono:</label>
                         <input
                           type="tel"
                           placeholder="Ej. 999 999 999"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
-                          className="w-full text-xs p-2.5 rounded-xl border border-[#351C13] bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]"
+                          className="w-full text-xs p-2.5 rounded-xl border border-[#E4D9CB] bg-[#F7F1E7] text-[#472F2A] focus:outline-none focus:border-[#4F642F]"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-black text-[#FF758F] mb-1">
+                      <label className="block text-[11px] font-black text-[#906054] mb-1">
                         Dirección Exacta & Referencia en Jaén (*Obligatorio para Delivery):
                       </label>
                       <input
@@ -1099,19 +918,19 @@ export default function App() {
                         placeholder="Ej. Jr. San Martín 450 (Frente al parque, portón marrón)"
                         value={customerAddress}
                         onChange={(e) => setCustomerAddress(e.target.value)}
-                        className="w-full text-xs p-3 rounded-xl border-2 border-[#E84A5F]/50 bg-[#24130C] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F] font-medium"
+                        className="w-full text-xs p-3 rounded-xl border-2 border-[#4F642F]/50 bg-[#F7F1E7] text-[#472F2A] focus:outline-none focus:border-[#4F642F] font-medium"
                       />
                     </div>
 
                     {/* PAYMENT METHOD (INCLUYE CONTRA ENTREGA) */}
                     <div>
-                      <label className="block text-[11px] font-bold text-[#A69085] mb-1.5">Método de Pago:</label>
+                      <label className="block text-[11px] font-bold text-[#765D50] mb-1.5">Método de Pago:</label>
                       <div className="grid grid-cols-2 gap-2">
                         {[
-                          { id: 'Yape', label: '💳 Yape (938 955 940)', icon: Smartphone },
-                          { id: 'Plin', label: '📱 Plin (938 955 940)', icon: Smartphone },
-                          { id: 'Efectivo Contra Entrega', label: '💵 Efectivo Contra Entrega', icon: Banknote },
-                          { id: 'Tarjeta Contra Entrega', label: '💳 Tarjeta / POS Contra Entrega', icon: CreditCard }
+                          { id: 'Yape', label: 'Yape (938 955 940)', icon: Smartphone },
+                          { id: 'Plin', label: 'Plin (938 955 940)', icon: Smartphone },
+                          { id: 'Efectivo Contra Entrega', label: 'Efectivo contra entrega', icon: Banknote },
+                          { id: 'Tarjeta Contra Entrega', label: 'Tarjeta / POS', icon: CreditCard }
                         ].map((m) => {
                           const isSel = paymentMethod === m.id;
                           return (
@@ -1121,20 +940,20 @@ export default function App() {
                               onClick={() => setPaymentMethod(m.id as any)}
                               className={`p-2.5 rounded-xl text-[11px] font-bold text-left transition-all flex items-center gap-1.5 ${
                                 isSel
-                                  ? 'bg-[#E84A5F] text-white shadow-sm border border-white/20'
-                                  : 'bg-[#24130C] text-[#C4B2A7] border border-[#351C13] hover:border-[#E84A5F]/40'
+                                  ? 'bg-[#4F642F] text-white shadow-sm border border-white/20'
+                                  : 'bg-[#F7F1E7] text-[#6F5549] border border-[#E4D9CB] hover:border-[#4F642F]/40'
                               }`}
                             >
-                              <m.icon size={14} className={isSel ? 'text-white' : 'text-amber-400'} />
-                              <span className="truncate">{m.label}</span>
+                              <m.icon size={14} className={isSel ? 'text-white' : 'text-[#4F642F]'} />
+                              <span className="leading-tight">{m.label}</span>
                             </button>
                           );
                         })}
                       </div>
 
                       {paymentMethod === 'Efectivo Contra Entrega' && (
-                        <div className="mt-2.5 bg-[#24130C] p-2.5 rounded-xl border border-[#351C13]">
-                          <label className="block text-[11px] font-bold text-amber-300 mb-1">
+                        <div className="mt-2.5 bg-[#F7F1E7] p-2.5 rounded-xl border border-[#E4D9CB]">
+                          <label className="block text-[11px] font-bold text-[#4F642F] mb-1">
                             ¿Con cuánto vas a pagar? (Para que el motorizado lleve tu vuelto exacto):
                           </label>
                           <input
@@ -1142,7 +961,7 @@ export default function App() {
                             placeholder="Ej. S/ 20 o S/ 50"
                             value={cashAmount}
                             onChange={(e) => setCashAmount(e.target.value)}
-                            className="w-full text-xs p-2 rounded-lg border border-[#351C13] bg-[#170C07] text-[#FFF5EB] focus:outline-none focus:border-[#E84A5F]"
+                            className="w-full text-xs p-2 rounded-lg border border-[#E4D9CB] bg-[#FFFCF6] text-[#472F2A] focus:outline-none focus:border-[#4F642F]"
                           />
                         </div>
                       )}
@@ -1153,21 +972,21 @@ export default function App() {
 
               {/* TOTAL & CONFIRM BUTTON */}
               {cart.length > 0 && (
-                <div className="pt-4 border-t border-[#2E1811] mt-4">
+                <div className="pt-4 border-t border-[#E4D9CB] mt-4">
                   <div className="flex justify-between items-center mb-3">
-                    <span className="text-xs font-bold text-[#A69085]">Total a Pagar (Productos):</span>
-                    <span className="text-2xl font-black text-[#E84A5F]">S/. {cartTotal.toFixed(2)}</span>
+                    <span className="text-xs font-bold text-[#765D50]">Total a Pagar (Productos):</span>
+                    <span className="text-xl font-black text-[#4F642F] whitespace-nowrap">S/ {cartTotal.toFixed(2)}</span>
                   </div>
 
                   <button
                     disabled={checkoutBusy || !storeStatus.open}
                     onClick={handleSendOrderWhatsApp}
-                    className="w-full bg-[#25D366] hover:bg-[#1EBE5D] text-white font-black py-3.5 px-6 rounded-2xl text-sm shadow-xl flex items-center justify-center gap-2 transition-all transform active:scale-98"
+                    className="w-full bg-[#4F642F] hover:bg-[#405124] text-white font-black py-3.5 px-6 rounded-2xl text-sm shadow-xl flex items-center justify-center gap-2 transition-all transform active:scale-98"
                   >
-                    <Send size={18} /> Confirmar y Enviar Pedido a WhatsApp
+                    <Send size={18} /> Continuar en WhatsApp
                   </button>
-                  <p className="text-[10px] text-center text-[#A69085] mt-2 font-medium">
-                    ⚡ Nuestro Bot 24/7 procesará tu orden y notificará de inmediato al motorizado en Jaén.
+                  <p className="text-[10px] text-center text-[#765D50] mt-2 font-medium">
+                    Nuestro bot procesará tu pedido y solicitará el reparto al confirmarlo.
                   </p>
                 </div>
               )}
@@ -1179,14 +998,14 @@ export default function App() {
       {/* DETAIL MODAL (CATALOG MODE) */}
       <AnimatePresence>
         {selectedProductView && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#39281F]/45 backdrop-blur-[2px] p-4">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-[#1C100B] text-[#FFF5EB] border border-[#381F17] rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
+              role="dialog" aria-modal="true" aria-label={selectedProductView.name} className="coco-customer-dialog rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto shadow-2xl bg-[#FFFCF6] text-[#472F2A] border border-[#E4D9CB]"
             >
-              <div className="relative h-80 sm:h-96 bg-[#160D09] flex items-center justify-center p-3 overflow-hidden">
+              <div className="relative h-64 sm:h-80 flex items-center justify-center p-3 overflow-hidden bg-[#F1E8DC]">
                 <img
                   src={selectedProductView.image}
                   alt={selectedProductView.name}
@@ -1194,30 +1013,32 @@ export default function App() {
                 />
                 <button
                   onClick={() => setSelectedProductView(null)}
-                  className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 backdrop-blur-sm"
+                  aria-label="Cerrar detalle"
+                  className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 text-white hover:bg-[#39281F]/45 backdrop-blur-[2px]"
                 >
                   <X size={18} />
                 </button>
               </div>
               <div className="p-6">
-                <div className="flex justify-between items-baseline mb-2">
-                  <h3 className="font-extrabold text-xl text-[#FFF5EB]">{selectedProductView.name}</h3>
-                  <span className="text-2xl font-black text-[#E84A5F]">
-                    S/. {selectedProductView.price.toFixed(2)}
+                <div className="flex flex-wrap gap-2 justify-between items-baseline mb-2">
+                  <h3 className="font-extrabold text-xl">{selectedProductView.name}</h3>
+                  <span className="text-xl font-black text-[#4F642F] whitespace-nowrap">
+                    S/ {selectedProductView.price.toFixed(2)}
                   </span>
                 </div>
-                <p className="text-xs font-bold text-amber-400 mb-3">{selectedProductView.sizeDetail}</p>
-                <p className="text-sm text-[#C4B2A7] leading-relaxed mb-6">{selectedProductView.description}</p>
+                <p className={`text-xs font-bold mb-3 ${isCarta?'text-[#4F642F]':'text-[#4F642F]'}`}>{selectedProductView.sizeDetail}</p>
+                <p className={`text-sm leading-relaxed mb-6 ${isCarta?'text-[#6F5549]':'text-[#6F5549]'}`}>{selectedProductView.description}</p>
 
                 <button
+                  disabled={!isCarta&&(!selectedProductAvailable||!storeStatus.open)}
                   onClick={() => {
+                    if(isCarta){setSelectedProductView(null);return}
                     setSelectedProductView(null);
-                    setAppMode('delivery');
                     openCustomizer(selectedProductView);
                   }}
-                  className="w-full bg-[#E84A5F] hover:bg-[#D43B50] text-white font-bold py-3 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg"
+                  className="w-full bg-[#4F642F] hover:bg-[#405124] text-white font-bold py-3 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-lg"
                 >
-                  <ShoppingCart size={16} /> Pedir este Producto para Delivery
+                  {isCarta ? "Cerrar detalle" : !selectedProductAvailable ? "Agotado" : <><ShoppingBag size={16} /> Personalizar y añadir</>}
                 </button>
               </div>
             </motion.div>
@@ -1226,7 +1047,7 @@ export default function App() {
       </AnimatePresence>
 
       </div>
-      {!storeStatus.open && <ClosedOverlay store={storeStatus} offline={offline} onAdmin={handleOpenAdmin}/>}
+      {!isCarta && !storeStatus.open && <ClosedOverlay store={storeStatus} offline={offline} onAdmin={handleOpenAdmin} onCatalog={()=>selectMode('catalogo')}/>}
       {DEMO && <DemoPanel/>}
       {/* ADMIN CONTROL PANEL */}
       <AnimatePresence>
