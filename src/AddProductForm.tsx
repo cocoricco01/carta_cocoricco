@@ -88,7 +88,7 @@ export default function AddProductForm({ categories, onSave, busy }: {
       if (await onSave({
         id: `producto-${newId()}`, category: newCategory?.id || category,
         name: name.trim(), description: description.trim(), sizeDetail: '',
-        price: Math.round(Number(price) * 100) / 100, image, inStock: mode==='availability'?available:Number(stock)>0, stock:mode==='quantity'?Number(stock):null, inventoryMode:mode, available:mode==='availability'?available:undefined,enabled:true, toppings:tops.split(',').map(s=>s.trim()).filter(Boolean),syrups:syrups.split(',').map(s=>s.trim()).filter(Boolean),maxToppings:Number(mt),maxSyrups:Number(ms)
+        price: Math.round(Number(price) * 100) / 100, image, inStock: mode==='availability'?available:Number(stock)>0, stock:mode==='quantity'?Number(stock):null, inventoryMode:mode, available:mode==='availability'?available:undefined,enabled:true, toppings:category==='fresas'?tops.split(',').map(s=>s.trim()).filter(Boolean):[],syrups:category==='fresas'?syrups.split(',').map(s=>s.trim()).filter(Boolean):[],maxToppings:category==='fresas'?Number(mt):0,maxSyrups:category==='fresas'?Number(ms):0
       }, newCategory)) {
         clear();
         setOpen(false);
@@ -135,8 +135,8 @@ export default function AddProductForm({ categories, onSave, busy }: {
       </div>
       <div><label className={labelClass}>Tipo de inventario</label><select className={inputClass} value={mode} onChange={e=>setMode(e.target.value as "availability"|"quantity")}><option value="availability">Preparado al momento · disponibilidad</option><option value="quantity">Producto individual · unidades</option></select></div>
       {mode==='availability'?<label className={labelClass}><input type="checkbox" checked={available} onChange={e=>setAvailable(e.target.checked)}/> Disponible para pedidos</label>:<div><label className={labelClass}>Stock inicial</label><input className={inputClass} type="number" min="0" step="1" required value={stock} onChange={e=>setStock(e.target.value)}/></div>}
-      <div><label className={labelClass}>Toppings permitidos (separados por comas)</label><input className={inputClass} value={tops} onChange={e=>setTops(e.target.value)}/><label className={labelClass}>Máximo incluido</label><input className={inputClass} type="number" min="0" max="20" value={mt} onChange={e=>setMt(e.target.value)}/></div>
-      <div><label className={labelClass}>Jarabes permitidos (separados por comas)</label><input className={inputClass} value={syrups} onChange={e=>setSyrups(e.target.value)}/><label className={labelClass}>Máximo incluido</label><input className={inputClass} type="number" min="0" max="20" value={ms} onChange={e=>setMs(e.target.value)}/></div>
+      {category==='fresas'&&<><div><label className={labelClass}>Toppings nuevos para la lista común (separados por comas)</label><input className={inputClass} value={tops} onChange={e=>setTops(e.target.value)}/><label className={labelClass}>Máximo incluido</label><input className={inputClass} type="number" min="0" max="20" value={mt} onChange={e=>setMt(e.target.value)}/></div>
+      <div><label className={labelClass}>Jarabes nuevos para la lista común (separados por comas)</label><input className={inputClass} value={syrups} onChange={e=>setSyrups(e.target.value)}/><label className={labelClass}>Máximo incluido</label><input className={inputClass} type="number" min="0" max="20" value={ms} onChange={e=>setMs(e.target.value)}/></div></>}
       {error && <p role="alert" className="text-xs font-bold text-red-400">{error}</p>}
       <button type="submit" disabled={busy || loading} className="w-full bg-[#E84A5F] hover:bg-[#D43B50] text-white py-3 rounded-xl text-xs font-bold disabled:opacity-50">
         {busy ? 'Guardando...' : 'Guardar producto'}
