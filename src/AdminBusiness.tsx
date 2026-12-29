@@ -18,6 +18,15 @@ export default function AdminBusiness({token,onChange}:Props){
  <label className="text-xs">WhatsApp del dueño<input className={inp} value={draft.owner} onChange={e=>setDraft({...draft,owner:e.target.value})}/></label>
  <label className="text-xs">WhatsApp del repartidor (opcional)<input className={inp} type="tel" placeholder="+51 9XX XXX XXX" value={draft.courier} onChange={e=>setDraft({...draft,courier:e.target.value})}/></label>
  <button className={btn+' mt-2'} disabled={busy} onClick={()=>void run({action:'settings',settings:{schedule:draft.schedule,owner:draft.owner,courier:draft.courier}})}>Guardar horarios y números</button>
+ <div className="mt-4 rounded-xl border border-[#593524] p-3">
+  <h4 className="text-sm font-bold text-amber-300">Cuenta de Yape para pedidos</h4>
+  <form className="grid gap-2 mt-2" onSubmit={e=>{e.preventDefault();if(window.confirm('¿Confirmas que '+draft.yapeNumber+' pertenece a '+draft.yapeName+' y debe recibir los pagos nuevos?'))void run({action:'settings',settings:{yapeNumber:draft.yapeNumber,yapeName:draft.yapeName}})}}>
+   <label className="text-xs">Número de Yape<input className={inp} required type="tel" value={draft.yapeNumber||''} placeholder="9XX XXX XXX" onChange={e=>setDraft({...draft,yapeNumber:e.target.value})}/></label>
+   <label className="text-xs">Nombre exacto del titular<input className={inp} required maxLength={100} value={draft.yapeName||''} placeholder="Nombre que aparece al yapear" onChange={e=>setDraft({...draft,yapeName:e.target.value})}/></label>
+   <p className="text-xs text-stone-300">Corri indicará estos datos al cliente y comparará el comprobante. Los pedidos ya reservados mantienen su cuenta de pago anterior.</p>
+   <button type="submit" disabled={busy||!draft.yapeName?.trim()||!draft.yapeNumber?.trim()} className={btn}>Guardar cuenta de Yape</button>
+  </form>
+ </div>
  <div className="mt-3 text-xs"><p>Prueba del repartidor: {data.courierTest?({queued:'En cola',submitted:'Sin recepción confirmada',received:'Recibido',failed:'Fallido'} as Record<string,string>)[data.courierTest.status]:'Sin verificar'}</p>{data.courierTest?.error&&<p className="text-red-400">{data.courierTest.error}</p>}<button className={btn+' mt-2'} disabled={busy||!data.settings.courier||draft.courier!==data.settings.courier||data.courierTest?.status==='queued'} onClick={()=>void run({action:'testCourier'})}>Enviar mensaje de prueba (sin pedido)</button></div>
  <div className="mt-4"><h4 className="font-bold text-amber-300">Disponibilidad de toppings y jarabes · Fresas con crema</h4>{(data.addonInventory||[]).map((a:any)=><div key={a.type+':'+a.name} className="flex items-center justify-between gap-2 mt-2 text-xs"><span>{a.name}</span><button className={btn+' '+(a.available===0?'':'bg-emerald-700')} disabled={busy} onClick={()=>void run({action:'addonAvailability',type:a.type,name:a.name,available:a.available===0})}>{a.available===0?'🔴 Agotado':'🟢 Disponible'}</button></div>)}</div>
  <div className="mt-4"><h4 className="font-bold text-amber-300">Pedidos</h4>{data.orders.length===0&&<p className="text-xs text-stone-400">Todavía no hay pedidos.</p>}
