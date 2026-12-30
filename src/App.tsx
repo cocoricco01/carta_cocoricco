@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import AddProductForm from './AddProductForm';
+import EditProductForm from './EditProductForm';
+import type { EditableProduct, ProductPatch } from './EditProductForm';
 import ClosedOverlay, { type StoreStatus } from './ClosedOverlay';
 import AdminBusiness from './AdminBusiness';
 import DemoPanel from './DemoPanel';
 import { DEMO, demoCheckout } from './demo';
-import { DEFAULT_CATEGORIES, catalogRequest, prepareImage } from './catalog';
+import { DEFAULT_CATEGORIES, catalogRequest } from './catalog';
 import type { Category } from './catalog';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -24,7 +26,8 @@ import {
   Minus,
   Trash2,
   Smartphone,
-  ChevronRight
+  ChevronRight,
+  Pencil
 } from 'lucide-react';
 
 // =============================================================
@@ -315,6 +318,8 @@ export default function App() {
 
   // Admin state
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  useEffect(()=>{if(!isAdminOpen)setEditingProductId(null)},[isAdminOpen]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
@@ -361,6 +366,16 @@ export default function App() {
       saving.current = false;
       setAdminBusy(false);
     }
+  };
+
+  const editProduct = async (id: string, patch: ProductPatch, original: EditableProduct) => {
+    const latest = products.find(p => p.id === id);
+    if (!latest) { setAdminError('El producto ya no existe.'); return false; }
+    const conflict = (Object.keys(patch) as (keyof EditableProduct)[]).some(key => (latest[key] ?? '') !== original[key]);
+    if (conflict) { setAdminError('Otro administrador modificó este producto. Cancela la edición y vuelve a abrirla para evitar sobrescribir sus cambios.'); return false; }
+    const saved = await saveCatalog(products.map(p => p.id === id ? {...p, ...patch} : p));
+    if (saved) setEditingProductId(null);
+    return saved;
   };
 
   const resetToDefault = async () => {
@@ -1047,17 +1062,18 @@ export default function App() {
                 {products.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between p-3 rounded-2xl bg-stone-900/80 border border-stone-800 gap-3"
+                    className="p-3 rounded-2xl bg-stone-900/80 border border-stone-800"
                   >
-                    <div className="flex items-center gap-3">
-                      <img src={p.image} alt={p.name} className="w-12 h-12 rounded-xl object-cover" />
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <img src={p.image} alt={p.name} className="w-12 h-12 rounded-xl object-cover shrink-0" />
                       <div>
                         <p className="text-xs font-bold text-white">{p.name}</p>
-                        <p className="text-[11px] text-stone-400">{p.sizeDetail}</p><label className="block text-[11px] text-amber-300 mt-1">Cambiar foto<input type="file" accept="image/jpeg,image/png,image/webp" disabled={adminBusy} className="block w-full text-[10px] text-stone-400" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const image=await prepareImage(file);await saveCatalog(products.map(x=>x.id===p.id?{...x,image}:x))}catch(err){setAdminError((err as Error).message)}}}/></label>{p.category==='fresas'&&<details className="text-xs mt-1"><summary>Complementos de fresas</summary><form className="space-y-1" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const split=(k:string)=>String(f.get(k)||'').split(',').map(x=>x.trim()).filter(Boolean);void saveCatalog(products.map(x=>x.category==='fresas'?{...x,toppings:split('toppings'),syrups:split('syrups'),...(x.id===p.id?{maxToppings:Number(f.get('maxToppings')),maxSyrups:Number(f.get('maxSyrups'))}:{})}:x))}}><p className="text-stone-400">Lista común para todos los tamaños; los máximos son solo para este producto.</p><label>Toppings<input name="toppings" defaultValue={p.toppings.join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxToppings" type="number" min="0" max="20" defaultValue={p.maxToppings||0} className="w-14 bg-stone-800 p-1 rounded"/></label><label>Jarabes<input name="syrups" defaultValue={(p.syrups||[]).join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxSyrups" type="number" min="0" max="20" defaultValue={p.maxSyrups||0} className="w-14 bg-stone-800 p-1 rounded"/></label><button className="bg-amber-500 text-black p-1 rounded" type="submit">Guardar complementos</button></form></details>}{p.category==='paletas'&&<label className="block text-xs mt-1"><input type="checkbox" checked={!!p.nestleOption} onChange={e=>void saveCatalog(products.map(x=>x.id===p.id?{...x,nestleOption:e.target.checked}:x))}/> Opción de leche Nestlé</label>}
+                        <p className="text-[11px] text-stone-400">{p.sizeDetail}</p><button type="button" disabled={adminBusy} aria-label={'Editar '+p.name} aria-expanded={editingProductId===p.id} onClick={()=>{setAdminError('');setEditingProductId(editingProductId===p.id?null:p.id)}} className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 px-2 py-1.5 mt-2 mb-1 text-xs font-semibold text-amber-300 hover:bg-amber-400/10 disabled:opacity-50"><Pencil size={13}/> Editar</button>{p.category==='fresas'&&<details className="text-xs mt-1"><summary>Complementos de fresas</summary><form className="space-y-1" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);const split=(k:string)=>String(f.get(k)||'').split(',').map(x=>x.trim()).filter(Boolean);void saveCatalog(products.map(x=>x.category==='fresas'?{...x,toppings:split('toppings'),syrups:split('syrups'),...(x.id===p.id?{maxToppings:Number(f.get('maxToppings')),maxSyrups:Number(f.get('maxSyrups'))}:{})}:x))}}><p className="text-stone-400">Lista común para todos los tamaños; los máximos son solo para este producto.</p><label>Toppings<input name="toppings" defaultValue={p.toppings.join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxToppings" type="number" min="0" max="20" defaultValue={p.maxToppings||0} className="w-14 bg-stone-800 p-1 rounded"/></label><label>Jarabes<input name="syrups" defaultValue={(p.syrups||[]).join(', ')} className="w-full bg-stone-800 p-1 rounded"/></label><label>Máximo<input name="maxSyrups" type="number" min="0" max="20" defaultValue={p.maxSyrups||0} className="w-14 bg-stone-800 p-1 rounded"/></label><button className="bg-amber-500 text-black p-1 rounded" type="submit">Guardar complementos</button></form></details>}{p.category==='paletas'&&<label className="block text-xs mt-1"><input type="checkbox" checked={!!p.nestleOption} onChange={e=>void saveCatalog(products.map(x=>x.id===p.id?{...x,nestleOption:e.target.checked}:x))}/> Opción de leche Nestlé</label>}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2 sm:max-w-[54%]">
                       <label className="text-[11px] text-stone-400">Tipo<select disabled={adminBusy} className="block bg-stone-800 text-xs rounded p-1" value={p.inventoryMode||'quantity'} onChange={e=>{const mode=e.target.value as "availability"|"quantity";if(window.confirm("Cambiar tipo de inventario: deberás configurar la nueva disponibilidad."))void saveCatalog(products.map(x=>x.id===p.id?{...x,inventoryMode:mode,available:false,stock:null}:x))}}><option value="availability">Preparado al momento</option><option value="quantity">Unidades</option></select></label>
                       {p.inventoryMode==='availability'?<button disabled={adminBusy} type="button" className={`p-2 rounded text-xs font-bold ${p.available?'bg-emerald-700':'bg-rose-700'}`} onClick={()=>void saveCatalog(products.map(x=>x.id===p.id?{...x,available:!x.available}:x))}>{p.available?'🟢 Disponible':'🔴 No disponible'}</button>:<label className="text-[11px] text-stone-400">Stock total
                         <input type="number" min="0" step="1" key={String(p.stock)} defaultValue={p.stock??''} placeholder="Sin definir" aria-label={'Stock de '+p.name} className="w-20 bg-stone-800 border border-stone-700 rounded-lg text-xs p-1.5 block" onBlur={e=>{const n=Number(e.target.value);if(e.target.value!==''&&n!==p.stock)void saveCatalog(products.map(x=>x.id===p.id?{...x,stock:n}:x))}} onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur()}}/>
@@ -1095,6 +1111,8 @@ export default function App() {
                       </button>
                       <button disabled={adminBusy} className="px-2 py-1 text-xs text-stone-300 border border-stone-600 rounded" onClick={()=>{if(window.confirm(p.archived?"¿Reactivar producto?":"¿Retirar producto de la carta? Se conserva su historial."))void saveCatalog(products.map(x=>x.id===p.id?{...x,archived:!x.archived,enabled:!!x.archived}:x))}}>{p.archived?'Reactivar':'Retirar'}</button>
                     </div>
+                    </div>
+                    {editingProductId===p.id && <EditProductForm key={p.id} product={p} busy={adminBusy} onSave={(patch, original)=>editProduct(p.id,patch,original)} onCancel={()=>setEditingProductId(null)}/>}
                   </div>
                 ))}
               </div>
