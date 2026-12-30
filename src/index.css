@@ -103,3 +103,9 @@ body{margin:0;background:var(--coco-cream);color:var(--coco-cacao)}
 @media(min-width:950px){.coco-products{grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}}
 @media(max-width:360px){.coco-main{padding-left:11px;padding-right:11px}.coco-products{gap:9px}.coco-product-info{padding:8px}.coco-product-title{font-size:13px}.coco-price{font-size:15px}.coco-add{padding:5px 8px}.coco-categories{gap:13px}.coco-categories button{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.coco-product-photo img{transition:none}}
+
+/* Firma artesanal para los encabezados públicos; el resto conserva tipografía legible. */
+@font-face{font-family:'Allura';src:url('./Allura-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+:root{--coco-signature:'Allura','URW Chancery L','Apple Chancery','Segoe Script','Brush Script MT',cursive}
+.coco-title-row h1,.closed-center h1{font-family:var(--coco-signature);font-size:clamp(40px,10vw,61px);font-weight:400;letter-spacing:0;line-height:1.12}
+.closed-center h1{font-size:clamp(38px,9vw,54px)}
