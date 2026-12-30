@@ -36,9 +36,9 @@ test('proxy POST: autorización, cuerpo y mensaje de conflicto se conservan',asy
   });
 });
 test('checkout aislado: retransmite pedido y código del motor, no inventa confirmación',async()=>{
-  const body={action:'checkout',items:[{productId:'fresas',quantity:2}],payment:'Efectivo Contra Entrega',address:'Calle de prueba'};
-  await isolated(async options=>{assert.deepEqual(JSON.parse(options.body),body);return json(200,{id:'CR-ABCDEF123456',subtotal:24})},async requests=>{
-    const res=await call('POST',body);assert.equal(res.status,200);assert.deepEqual(res.body,{id:'CR-ABCDEF123456',subtotal:24});assert.equal(requests.length,1);
+  const body={action:'checkout',items:[{productId:'fresas',quantity:2}],payment:'Yape',address:'Calle de prueba'};
+  await isolated(async options=>{assert.deepEqual(JSON.parse(options.body),body);return json(200,{id:'CR-ABCDEF123456',subtotal:24,whatsapp:'51900000003'})},async requests=>{
+    const res=await call('POST',body);assert.equal(res.status,200);assert.deepEqual(res.body,{id:'CR-ABCDEF123456',subtotal:24,whatsapp:'51900000003'});assert.equal(requests.length,1);
   });
 });
 test('sin conexión a Render devuelve 503, sin pedido simulado',async()=>{
@@ -50,4 +50,11 @@ test('método no admitido se rechaza sin llamar al bot',async()=>{
   await isolated(async()=>{throw new Error('No se debe llamar')},async requests=>{
     const res=await call('DELETE');assert.equal(res.status,405);assert.equal(requests.length,0);
   });
+});
+
+test('checkout sin cuenta vinculada conserva el error y no inventa otro destino',async()=>{
+ const body={action:'checkout',items:[{productId:'fresas',quantity:1}],payment:'Yape',address:'Calle de prueba'};
+ await isolated(async()=>json(503,{error:'El WhatsApp del local no está conectado'}),async requests=>{
+  const res=await call('POST',body);assert.equal(res.status,503);assert.equal(res.body.whatsapp,undefined);assert.match(res.body.error,/no está conectado/);assert.equal(requests.length,1);
+ });
 });

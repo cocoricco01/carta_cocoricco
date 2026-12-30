@@ -534,10 +534,13 @@ export default function App() {
     const changed=cart.some(i=>{const p=products.find(x=>x.id===i.productId);return !p?.inStock||p.price!==i.price});if(changed){setCart(cart.flatMap(i=>{const p=products.find(x=>x.id===i.productId);return p?.inStock?[{...i,price:p.price}]:[]}));alert('La carta cambió. Revisa el carrito actualizado antes de confirmar.');return;}
     setCheckoutBusy(true);
     try{
-      const r=await catalogRequest<{id:string;subtotal:number}>({action:'checkout',items:cart,address:customerAddress,name:customerName,contact:customerPhone,payment:'Yape'});
+      const r=await catalogRequest<{id:string;subtotal:number;whatsapp?:string}>({action:'checkout',items:cart,address:customerAddress,name:customerName,contact:customerPhone,payment:'Yape'});
       const message='🍓 Hola Corri, quiero continuar con mi pedido '+r.id+'. Productos S/ '+r.subtotal.toFixed(2)+'.';
       if(DEMO){demoCheckout(r.id);alert('Pedido de prueba '+r.id+' enviado al simulador. Abre Simular WhatsApp o el administrador.');}
-      else window.location.href='https://wa.me/'+BOT_WHATSAPP_NUMBER+'?text='+encodeURIComponent(message);
+      else {
+        if (!r.whatsapp || !/^[1-9]\d{6,14}$/.test(r.whatsapp)) throw new Error('El WhatsApp del local no está disponible. Intenta más tarde.');
+        window.location.href='https://wa.me/'+r.whatsapp+'?text='+encodeURIComponent(message);
+      }
       setCart([]);setIsCartOpen(false);
     }catch(e){alert((e as Error).message)}
     finally{setCheckoutBusy(false);void catalogRequest<CatalogResponse>().then(applyCatalog).catch(()=>{})}
